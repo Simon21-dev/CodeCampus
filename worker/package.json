@@ -1,0 +1,25 @@
+{
+  "name": "codecampus-judge-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Consumes judge jobs from RabbitMQ and executes code inside isolated Docker containers",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "build:sandbox": "docker build -t codecampus-sandbox:latest sandbox",
+    "test": "node --test --require ts-node/register/transpile-only src/*.test.ts"
+  },
+  "dependencies": {
+    "amqplib": "^0.10.9",
+    "dotenv": "^18.0.10"
+  },
+  "devDependencies": {
+    "@types/amqplib": "^0.10.8",
+    "@types/node": "^22.20.8",
+    "ts-node": "^10.9.2",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "5.6"
+  }
+}

@@ -1,0 +1,253 @@
+// CodeCampus — single PostgreSQL schema (one database, one source of truth).
+// Replaces the five per-service databases of the original skeleton so that
+// users, problems, submissions and contests can be joined directly.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────── Identity ───────────────────────────────
+
+enum Role {
+  STUDENT
+  ADMIN // faculty / professor
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String   // bcrypt hash; the plain password is never stored
+  role         Role     @default(STUDENT)
+  isActive     Boolean  @default(true) // admins can disable an account; disabled users cannot log in
+  avatarUrl    String?
+  rollNumber   String?
+  batch        String?  // e.g. "CSE-2022"
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions       Session[]
+  submissions    Submission[]
+  solves         ProblemSolve[]
+  messages       DiscussionMessage[]
+  snippets       Snippet[]
+  participations ContestParticipant[]
+  createdProblems Problem[] @relation("ProblemAuthor")
+  createdContests Contest[] @relation("ContestAuthor")
+}
+
+/// One row per refresh token. Tokens are opaque random strings; only their
+/// SHA-256 hash is stored. Rotation creates a new row in the same family;
+/// presenting an already-rotated token revokes the whole family (theft signal).
+model Session {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyId    String
+  tokenHash   String    @unique
+  userAgent   String?
+  ip          String?
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  replacedBy  String?   // id of the session that rotated this one
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+// ─────────────────────────────── Problems ───────────────────────────────
+
+model Problem {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  title         String
+  statement     String   // Markdown
+  inputFormat   String   @default("")
+  outputFormat  String   @default("")
+  constraints   String   @default("")
+  topic         String   @default("General")
+  tags          String[]
+  timeLimitMs   Int      @default(2000)
+  memoryLimitMb Int      @default(256)
+  languages     String[] // allowed language ids; empty = all supported
+  starterCode   Json?    // { [languageId]: string }
+  isPublished   Boolean  @default(false) // drafts / contest-only problems stay hidden from practice
+  createdById   String?
+  createdBy     User?    @relation("ProblemAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  testCases       TestCase[]
+  submissions     Submission[]
+  solves          ProblemSolve[]
+  messages        DiscussionMessage[]
+  contestProblems ContestProblem[]
+
+  @@index([isPublished, createdAt])
+}
+
+/// Visible (sample) cases are shown to students; hidden cases never leave the server.
+model TestCase {
+  id             String   @id @default(cuid())
+  problemId      String
+  problem        Problem  @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  input          String
+  expectedOutput String
+  isHidden       Boolean  @default(true)
+  explanation    String?
+  order          Int      @default(0)
+
+  @@index([problemId, order])
+}
+
+enum Verdict {
+  PENDING
+  RUNNING
+  ACCEPTED
+  WRONG_ANSWER
+  COMPILATION_ERROR
+  RUNTIME_ERROR
+  TIME_LIMIT_EXCEEDED
+  MEMORY_LIMIT_EXCEEDED
+  INTERNAL_ERROR
+}
+
+model Submission {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problemId     String
+  problem       Problem   @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  contestId     String?
+  contest       Contest?  @relation(fields: [contestId], references: [id], onDelete: SetNull)
+  language      String
+  code          String
+  verdict       Verdict   @default(PENDING)
+  passedCount   Int       @default(0)
+  totalCount    Int       @default(0)
+  score         Int       @default(0) // percentage of tests passed (0-100)
+  runtimeMs     Int?
+  memoryKb      Int?
+  compileOutput String?
+  results       Json?     // per-test results; hidden tests store verdict/time only
+  createdAt     DateTime  @default(now())
+  judgedAt      DateTime?
+
+  @@index([userId, createdAt])
+  @@index([problemId, createdAt])
+  @@index([contestId, createdAt])
+}
+
+/// First accepted solve per (user, problem). Drives the practice leaderboard and "solved" ticks.
+model ProblemSolve {
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problemId     String
+  problem       Problem  @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  firstSolvedAt DateTime @default(now())
+
+  @@id([userId, problemId])
+  @@index([firstSolvedAt])
+}
+
+// ─────────────────────────────── Contests ───────────────────────────────
+
+model Contest {
+  id          String   @id @default(cuid())
+  title       String
+  description String   @default("")
+  rules       String   @default("")
+  startTime   DateTime
+  endTime     DateTime
+  penaltyMinutes Int   @default(10) // per wrong attempt before AC (ICPC style)
+  createdById String?
+  createdBy   User?    @relation("ContestAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  problems     ContestProblem[]
+  participants ContestParticipant[]
+  submissions  Submission[]
+  results      ContestProblemResult[]
+
+  @@index([startTime])
+}
+
+model ContestProblem {
+  contestId String
+  contest   Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  problemId String
+  problem   Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  label     String  // "A", "B", ...
+  points    Int     @default(100)
+  order     Int     @default(0)
+
+  @@id([contestId, problemId])
+}
+
+model ContestParticipant {
+  contestId String
+  contest   Contest  @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt  DateTime @default(now())
+
+  @@id([contestId, userId])
+}
+
+/// Durable per-problem standing for a contestant. Redis holds the ranked view;
+/// this table lets the ranking be rebuilt at any time.
+model ContestProblemResult {
+  contestId     String
+  contest       Contest   @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  userId        String
+  problemId     String
+  wrongAttempts Int       @default(0)
+  solved        Boolean   @default(false)
+  solvedAt      DateTime?
+  points        Int       @default(0)
+  penalty       Int       @default(0) // minutes
+
+  @@id([contestId, userId, problemId])
+  @@index([contestId])
+}
+
+// ───────────────────────────── Collaboration ─────────────────────────────
+
+model DiscussionMessage {
+  id        String    @id @default(cuid())
+  problemId String
+  problem   Problem   @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content   String
+  parentId  String?   // reply-to
+  createdAt DateTime  @default(now())
+  editedAt  DateTime?
+  deletedAt DateTime?
+
+  @@index([problemId, createdAt])
+}
+
+// ─────────────────────────────── Workspace ───────────────────────────────
+
+model Snippet {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  language  String
+  code      String
+  stdin     String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, updatedAt])
+}

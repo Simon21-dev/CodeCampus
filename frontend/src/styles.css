@@ -1,0 +1,31 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-bg text-ink font-sans antialiased;
+    background-image: radial-gradient(ellipse at 72% -20%, rgba(95, 67, 180, 0.13), transparent 38%);
+  }
+  ::selection { background: #7355e866; }
+  * { scrollbar-width: thin; scrollbar-color: #2b3146 transparent; }
+}
+
+@layer components {
+  .card { @apply rounded-xl border border-line bg-panel; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-gradient-to-br from-brand to-brand-dark text-white shadow-[0_6px_20px_#7656e540] hover:brightness-110; }
+  .btn-secondary { @apply btn border border-line bg-panel2 text-ink hover:border-brand/50; }
+  .btn-ghost { @apply btn text-muted hover:bg-panel2 hover:text-ink; }
+  .btn-danger { @apply btn border border-bad/40 bg-bad/10 text-bad hover:bg-bad/20; }
+  .input { @apply w-full rounded-lg border border-line bg-[#0d1018] px-3 py-2 text-sm text-ink placeholder:text-[#5a6380] outline-none transition focus:border-brand/70 focus:ring-2 focus:ring-brand/20; }
+  .label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted; }
+  .chip { @apply inline-flex items-center gap-1 rounded-md border border-line bg-panel2 px-2 py-0.5 text-xs text-muted; }
+  .eyebrow { @apply text-[11px] font-bold uppercase tracking-[0.18em] text-brand; }
+  .table-head { @apply px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted; }
+  .table-cell { @apply px-4 py-3 text-sm; }
+}
+
+.prose-cc { @apply prose prose-invert max-w-none prose-p:text-[#c9cee0] prose-headings:font-display prose-code:rounded prose-code:bg-panel2 prose-code:px-1 prose-code:py-0.5 prose-code:before:content-none prose-code:after:content-none prose-pre:bg-[#0d1018] prose-pre:border prose-pre:border-line prose-strong:text-ink prose-li:text-[#c9cee0]; }
