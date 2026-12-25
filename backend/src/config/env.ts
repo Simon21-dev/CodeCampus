@@ -1,6 +1,9 @@
 import "dotenv/config";
 import { z } from "zod";
 
+/** docker-compose passes unset variables as "", which must mean "not configured". */
+const optional = <T extends z.ZodTypeAny>(s: T) => z.preprocess((v) => (v === "" ? undefined : v), s.optional());
+
 const schema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   PORT: z.coerce.number().default(4000),
@@ -21,6 +24,25 @@ const schema = z.object({
   ADMIN_EMAIL: z.string().email().optional(),
   ADMIN_PASSWORD: z.string().min(8).optional(),
 
+  /** Shared with the CodeCampus Secure desktop app. Secure contests cannot start without it. */
+  SECURE_APP_KEY: optional(z.string().min(16, "SECURE_APP_KEY must be at least 16 characters")),
+
+  /** Password reset by e-mail, e.g. smtps://user:pass@smtp.gmail.com:465. Off when empty. */
+  SMTP_URL: optional(z.string()),
+  MAIL_FROM: z.string().default("CodeCampus <no-reply@codecampus.local>"),
+
+  /** College single sign-on (OpenID Connect: Google Workspace, Microsoft Entra, Keycloak…). Off when empty. */
+  SSO_ISSUER: optional(z.string().url()),
+  SSO_CLIENT_ID: optional(z.string()),
+  SSO_CLIENT_SECRET: optional(z.string()),
+  SSO_LABEL: z.string().default("college account"),
+  /** Comma-separated e-mail domains allowed to sign in, e.g. jecassam.ac.in */
+  SSO_ALLOWED_DOMAINS: z.string().default("").transform((v) => v.split(",").map((d) => d.trim().toLowerCase()).filter(Boolean)),
+
+  /** AI hints and code review while practising. Off when empty. */
+  ANTHROPIC_API_KEY: optional(z.string()),
+  AI_MODEL: z.string().default("claude-opus-5-6"),
+  AI_REQUESTS_PER_HOUR: z.coerce.number().int().min(1).default(15),
 });
 
 const parsed = schema.safeParse(process.env);

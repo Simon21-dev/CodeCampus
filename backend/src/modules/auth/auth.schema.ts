@@ -32,3 +32,6 @@ export const profileSchema = z.object({
   rollNumber: z.string().trim().max(40).nullable().optional(),
   batch: z.string().trim().max(40).nullable().optional(),
 });
+
+export const forgotSchema = z.object({ email });
+export const resetSchema = z.object({ token: z.string().min(20).max(200), newPassword: password });

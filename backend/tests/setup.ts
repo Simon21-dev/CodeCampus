@@ -10,7 +10,7 @@ beforeAll(() => startResultConsumer());
 beforeEach(async () => {
   published.length = 0;
   await prisma.$executeRaw`TRUNCATE "User", "Problem", "Contest" CASCADE`;
-  const keys = [...(await redis.keys("lb:*")), ...(await redis.keys("run:*"))];
+  const keys = [...(await redis.keys("lb:*")), ...(await redis.keys("run:*")), ...(await redis.keys("exam:*")), ...(await redis.keys("ai:*")), ...(await redis.keys("sso:*"))];
   if (keys.length) await redis.del(...keys);
 });
 

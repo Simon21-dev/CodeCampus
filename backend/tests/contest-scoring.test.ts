@@ -89,21 +89,30 @@ describe("scoring", () => {
     expect((await standings(contest, user))[0].points).toBe(100);
   });
 
-  // KNOWN BUGS. it.failing passes while the bug exists and fails once it is fixed: then change it to it().
-  it.failing("penalises wrong attempts sent without the contest id", async () => {
+  it("penalises wrong attempts sent without the contest id", async () => {
     const res = await as(user).post("/submissions", { problemId: a.id, ...code });
-    if (res.status === 202) await judge(res.body.Data.id, "WRONG_ANSWER"); // refusing it would be a valid fix too
+    expect(res.status).toBe(202);
+    await judge(res.body.Data.id, "WRONG_ANSWER");
+    // Dated before the accepted answer, which attempt() sends "at minute 20".
+    await prisma.submission.update({ where: { id: res.body.Data.id }, data: { createdAt: new Date(contest.startTime.getTime() + 5 * 60_000) } });
     await attempt(contest, user, a, 20, "ACCEPTED");
-    expect(res.status === 202 ? (await standings(contest, user))[0].penalty : 30).toBe(30);
+    expect((await standings(contest, user))[0].penalty).toBe(30);
   });
 
-  it.failing("updates points already earned when faculty change a problem's points", async () => {
+  it("gives the same score when results come back in a different order", async () => {
+    const wrong = await submit(contest, user, a, 5);
+    const right = await submit(contest, user, a, 20);
+    await Promise.all([judge(right, "ACCEPTED"), judge(wrong, "WRONG_ANSWER")]);
+    expect((await standings(contest, user))[0]).toMatchObject({ points: 100, penalty: 30 });
+  });
+
+  it("updates points already earned when faculty change a problem's points", async () => {
     await attempt(contest, user, a, 10, "ACCEPTED");
     const res = await as(await createUser("ADMIN")).put(`/contests/${contest.id}`, {
       title: contest.title, startTime: contest.startTime, endTime: contest.endTime, penaltyMinutes: 10,
       problems: [{ problemId: a.id, points: 500 }, { problemId: b.id, points: 250 }],
     });
-    if (res.status !== 200) return; // an unexpected refusal must not look like the known bug
+    expect(res.status).toBe(200);
     expect((await standings(contest, user))[0].points).toBe(500);
   });
 });

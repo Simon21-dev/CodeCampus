@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { Prisma, Verdict } from "@prisma/client";
+import { Prisma, Problem, Verdict } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { redis } from "../../lib/redis";
 import { AppError, badRequest } from "../../lib/http";
@@ -7,7 +7,7 @@ import { JOBS_QUEUE, RESULTS_QUEUE, STATUS_QUEUE, consume, publish, rabbitReady 
 import { emitToUser } from "../../lib/realtime";
 import { LANGUAGE_IDS } from "../../config/languages";
 import { applyContestVerdict, recordPracticeSolve } from "../leaderboard/leaderboard.service";
-import type { JudgeJob, JudgeResult } from "./judge.types";
+import type { Checker, JudgeJob, JudgeResult } from "./judge.types";
 
 const RUN_TTL_SECONDS = 15 * 60;
 const runKey = (id: string) => `run:${id}`;
@@ -22,6 +22,12 @@ export function assertLanguage(problem: { languages: string[] }, language: strin
   if (problem.languages.length && !problem.languages.includes(language)) {
     throw badRequest(`This problem does not accept ${language}`);
   }
+}
+
+function checkerFor(p: Pick<Problem, "checkerType" | "checkerTolerance" | "checkerLanguage" | "checkerCode">): Checker {
+  if (p.checkerType === "DECIMAL") return { type: "DECIMAL", tolerance: p.checkerTolerance };
+  if (p.checkerType === "CUSTOM") return { type: "CUSTOM", language: p.checkerLanguage ?? "", code: p.checkerCode ?? "" };
+  return { type: p.checkerType };
 }
 
 /** Queue a graded submission against ALL test cases (visible + hidden). */
@@ -49,6 +55,7 @@ export async function createSubmission(input: { userId: string; problemId: strin
     timeLimitMs: problem.timeLimitMs,
     memoryLimitMb: problem.memoryLimitMb,
     tests: problem.testCases.map((t) => ({ id: t.id, input: t.input, expectedOutput: t.expectedOutput })),
+    checker: checkerFor(problem),
   };
   publish(JOBS_QUEUE, job);
   return sub;
@@ -70,6 +77,7 @@ export async function createRun(input: {
   let tests: JudgeJob["tests"] = [];
   let timeLimitMs = 2000;
   let memoryLimitMb = 256;
+  let checker: Checker | undefined;
   let samples: Array<{ id: string; input: string; expectedOutput: string | null }> = [];
 
   if (input.problemId) {
@@ -80,6 +88,7 @@ export async function createRun(input: {
     assertLanguage(problem, input.language);
     timeLimitMs = problem.timeLimitMs;
     memoryLimitMb = problem.memoryLimitMb;
+    checker = checkerFor(problem);
     samples = problem.testCases.map((t) => ({ id: t.id, input: t.input, expectedOutput: t.expectedOutput }));
   }
   if (input.generatorInputs?.length) {
@@ -100,7 +109,7 @@ export async function createRun(input: {
     result: null as unknown,
   };
   await redis.set(runKey(jobId), JSON.stringify(record), "EX", RUN_TTL_SECONDS);
-  publish(JOBS_QUEUE, { jobId, kind: "RUN", language: input.language, code: input.code, timeLimitMs, memoryLimitMb, tests } satisfies JudgeJob);
+  publish(JOBS_QUEUE, { jobId, kind: "RUN", language: input.language, code: input.code, timeLimitMs, memoryLimitMb, tests, checker } satisfies JudgeJob);
   return { id: jobId, status: "PENDING" };
 }
 
@@ -153,17 +162,13 @@ async function handleResult(result: JudgeResult) {
   });
 
   if (verdict === Verdict.ACCEPTED) {
-    const created = await prisma.problemSolve
-      .create({ data: { userId: sub.userId, problemId: sub.problemId, firstSolvedAt: sub.createdAt } })
-      .then(() => true)
-      .catch((e) => {
-        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return false; // already solved
-        throw e;
-      });
-    if (created && sub.problem.isPublished) await recordPracticeSolve(sub.userId, sub.createdAt);
+    const { count: created } = await prisma.problemSolve.createMany({
+      data: { userId: sub.userId, problemId: sub.problemId, firstSolvedAt: sub.createdAt }, skipDuplicates: true, // already solved
+    });
+    if (created && sub.problem.isPublished) await recordPracticeSolve(sub.userId);
   }
   if (sub.contestId) {
-    await applyContestVerdict({ contestId: sub.contestId, userId: sub.userId, problemId: sub.problemId, verdict, createdAt: sub.createdAt });
+    await applyContestVerdict({ contestId: sub.contestId, userId: sub.userId, problemId: sub.problemId });
   }
 
   emitToUser(sub.userId, "submission:update", {

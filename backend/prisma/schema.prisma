@@ -22,67 +22,115 @@ model User {
   id           String   @id @default(cuid())
   email        String   @unique
   name         String
-  passwordHash String   // bcrypt hash; the plain password is never stored
+  passwordHash String // bcrypt hash; the plain password is never stored
   role         Role     @default(STUDENT)
   isActive     Boolean  @default(true) // admins can disable an account; disabled users cannot log in
   avatarUrl    String?
   rollNumber   String?
-  batch        String?  // e.g. "CSE-2022"
+  batch        String? // e.g. "CSE-2022"
+  ssoSubject   String?  @unique // "issuer|subject" once the account is linked to college single sign-on
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  sessions       Session[]
-  submissions    Submission[]
-  solves         ProblemSolve[]
-  messages       DiscussionMessage[]
-  snippets       Snippet[]
-  participations ContestParticipant[]
-  createdProblems Problem[] @relation("ProblemAuthor")
-  createdContests Contest[] @relation("ContestAuthor")
+  logins          LoginActivity[]
+  passwordResets  PasswordReset[]
+  examSessions    ExamSession[]
+  sessions        Session[]
+  submissions     Submission[]
+  solves          ProblemSolve[]
+  messages        DiscussionMessage[]
+  snippets        Snippet[]
+  participations  ContestParticipant[]
+  createdProblems Problem[]            @relation("ProblemAuthor")
+  createdContests Contest[]            @relation("ContestAuthor")
 }
 
 /// One row per refresh token. Tokens are opaque random strings; only their
 /// SHA-256 hash is stored. Rotation creates a new row in the same family;
 /// presenting an already-rotated token revokes the whole family (theft signal).
 model Session {
-  id          String    @id @default(cuid())
-  userId      String
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  familyId    String
-  tokenHash   String    @unique
-  userAgent   String?
-  ip          String?
-  createdAt   DateTime  @default(now())
-  lastUsedAt  DateTime  @default(now())
-  expiresAt   DateTime
-  revokedAt   DateTime?
-  replacedBy  String?   // id of the session that rotated this one
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyId   String
+  tokenHash  String    @unique
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  replacedBy String? // id of the session that rotated this one
 
   @@index([userId])
   @@index([familyId])
 }
 
+/// Permanent login history: one row per sign-in, kept after the session itself is deleted.
+model LoginActivity {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyId     String    @unique // links to Session.familyId
+  client       String // SECURE_APP | BROWSER
+  deviceType   String // LAPTOP | PHONE | TABLET
+  deviceName   String // e.g. "Chrome on Windows"
+  userAgent    String?
+  ip           String?
+  loginAt      DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  logoutAt     DateTime?
+  logoutReason String? // LOGOUT | SIGNED_OUT_REMOTELY | PASSWORD_CHANGED | ACCOUNT_CHANGED | TOKEN_REUSE | EXPIRED
+
+  @@index([userId, loginAt])
+  @@index([loginAt])
+}
+
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
 // ─────────────────────────────── Problems ───────────────────────────────
 
+/// How a program's output is compared with the expected output.
+enum CheckerType {
+  EXACT // same text (trailing spaces ignored)
+  DECIMAL // numbers may differ by checkerTolerance
+  MULTIPLE // several accepted answers, separated by a line "---OR---"
+  CUSTOM // a faculty-written checker program decides
+}
+
 model Problem {
-  id            String   @id @default(cuid())
-  slug          String   @unique
-  title         String
-  statement     String   // Markdown
-  inputFormat   String   @default("")
-  outputFormat  String   @default("")
-  constraints   String   @default("")
-  topic         String   @default("General")
-  tags          String[]
-  timeLimitMs   Int      @default(2000)
-  memoryLimitMb Int      @default(256)
-  languages     String[] // allowed language ids; empty = all supported
-  starterCode   Json?    // { [languageId]: string }
-  isPublished   Boolean  @default(false) // drafts / contest-only problems stay hidden from practice
-  createdById   String?
-  createdBy     User?    @relation("ProblemAuthor", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id               String      @id @default(cuid())
+  slug             String      @unique
+  title            String
+  statement        String // Markdown
+  inputFormat      String      @default("")
+  outputFormat     String      @default("")
+  constraints      String      @default("")
+  topic            String      @default("General")
+  tags             String[]
+  timeLimitMs      Int         @default(2000)
+  memoryLimitMb    Int         @default(256)
+  languages        String[] // allowed language ids; empty = all supported
+  starterCode      Json? // { [languageId]: string }
+  checkerType      CheckerType @default(EXACT)
+  checkerTolerance Float       @default(0.000001)
+  checkerLanguage  String?
+  checkerCode      String? // never sent to students
+  isPublished      Boolean     @default(false) // drafts / contest-only problems stay hidden from practice
+  createdById      String?
+  createdBy        User?       @relation("ProblemAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
 
   testCases       TestCase[]
   submissions     Submission[]
@@ -95,14 +143,14 @@ model Problem {
 
 /// Visible (sample) cases are shown to students; hidden cases never leave the server.
 model TestCase {
-  id             String   @id @default(cuid())
+  id             String  @id @default(cuid())
   problemId      String
-  problem        Problem  @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  problem        Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
   input          String
   expectedOutput String
-  isHidden       Boolean  @default(true)
+  isHidden       Boolean @default(true)
   explanation    String?
-  order          Int      @default(0)
+  order          Int     @default(0)
 
   @@index([problemId, order])
 }
@@ -136,7 +184,7 @@ model Submission {
   runtimeMs     Int?
   memoryKb      Int?
   compileOutput String?
-  results       Json?     // per-test results; hidden tests store verdict/time only
+  results       Json? // per-test results; hidden tests store verdict/time only
   createdAt     DateTime  @default(now())
   judgedAt      DateTime?
 
@@ -160,22 +208,27 @@ model ProblemSolve {
 // ─────────────────────────────── Contests ───────────────────────────────
 
 model Contest {
-  id          String   @id @default(cuid())
-  title       String
-  description String   @default("")
-  rules       String   @default("")
-  startTime   DateTime
-  endTime     DateTime
-  penaltyMinutes Int   @default(10) // per wrong attempt before AC (ICPC style)
-  createdById String?
-  createdBy   User?    @relation("ContestAuthor", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(cuid())
+  title          String
+  description    String   @default("")
+  rules          String   @default("")
+  startTime      DateTime
+  endTime        DateTime
+  penaltyMinutes Int      @default(10) // per wrong attempt before AC (ICPC style)
+  batches        String[] @default([]) // only these batches may see and join; empty = everyone
+  secureMode     Boolean  @default(false) // only inside the CodeCampus Secure desktop app
+  requirePhone   Boolean  @default(true) // secure mode: the student's phone must stay linked
+  maxViolations  Int      @default(3) // secure mode: lock the exam after this many
+  createdById    String?
+  createdBy      User?    @relation("ContestAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   problems     ContestProblem[]
   participants ContestParticipant[]
   submissions  Submission[]
   results      ContestProblemResult[]
+  examSessions ExamSession[]
 
   @@index([startTime])
 }
@@ -185,7 +238,7 @@ model ContestProblem {
   contest   Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
   problemId String
   problem   Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
-  label     String  // "A", "B", ...
+  label     String // "A", "B", ...
   points    Int     @default(100)
   order     Int     @default(0)
 
@@ -219,6 +272,53 @@ model ContestProblemResult {
   @@index([contestId])
 }
 
+// ─────────────────────────────── Proctoring ───────────────────────────────
+
+/// One student's sitting of a secure contest: a locked laptop plus a linked phone.
+model ExamSession {
+  id             String    @id @default(cuid())
+  contestId      String
+  contest        Contest   @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  startedAt      DateTime  @default(now())
+  endedAt        DateTime?
+  lockedAt       DateTime?
+  lockReason     String?
+  violationCount Int       @default(0) // since the last unlock; the full history is in events
+
+  laptopFamilyId String // login (Session.familyId) the exam is bound to
+  laptopDevice   String
+  laptopIp       String?
+  laptopSeenAt   DateTime @default(now())
+
+  phoneFamilyId String?
+  phoneDevice   String?
+  phoneIp       String?
+  phonePairedAt DateTime?
+  phoneSeenAt   DateTime?
+  phoneAwayAt   DateTime? // set while the phone has left the exam screen
+
+  events ProctorEvent[]
+
+  @@unique([contestId, userId])
+  @@index([userId])
+  @@index([phoneFamilyId])
+}
+
+model ProctorEvent {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   ExamSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  type      String
+  source    String // LAPTOP | PHONE | SERVER | FACULTY
+  violation Boolean     @default(false)
+  detail    String?
+  createdAt DateTime    @default(now())
+
+  @@index([sessionId, createdAt])
+}
+
 // ───────────────────────────── Collaboration ─────────────────────────────
 
 model DiscussionMessage {
@@ -228,7 +328,7 @@ model DiscussionMessage {
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   content   String
-  parentId  String?   // reply-to
+  parentId  String? // reply-to
   createdAt DateTime  @default(now())
   editedAt  DateTime?
   deletedAt DateTime?

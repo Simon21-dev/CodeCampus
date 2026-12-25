@@ -13,9 +13,12 @@ import { AppError, forbidden, notFound, ok } from "../../lib/http";
 import { parse } from "../../middlewares/validate";
 import { optionalAuth, requireAuth } from "../../middlewares/auth";
 import { emitToRoom } from "../../lib/realtime";
+import { assertNotInExam } from "../proctor/proctor.service";
 import { assertCanView, runningContestFor } from "../problems/problems.service";
 
 const router = Router();
+// Chat is closed on every device while the student sits a secure exam.
+router.use(optionalAuth, async (req, _res, next) => { await assertNotInExam(req.auth); next(); });
 const messageSchema = z.object({
   content: z.string().trim().min(1, "Message is empty").max(2000, "Message is too long (2000 characters max)"),
   parentId: z.string().optional().nullable(),
@@ -81,6 +84,9 @@ router.patch("/messages/:id", requireAuth, async (req, res) => {
   const msg = await prisma.discussionMessage.findUnique({ where: { id: String(req.params.id) } });
   if (!msg || msg.deletedAt) throw notFound("Message not found");
   if (msg.userId !== req.auth!.id) throw forbidden("You can only edit your own messages");
+  if (req.auth!.role !== Role.ADMIN && (await runningContestFor(msg.problemId))) {
+    throw forbidden("Discussion is paused while this problem is in a running contest");
+  }
   const updated = await prisma.discussionMessage.update({ where: { id: msg.id }, data: { content, editedAt: new Date() }, include: { user: author } });
   emitToRoom(`problem:${msg.problemId}`, "discussion:update", updated);
   ok(res, updated, "Message edited");

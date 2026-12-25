@@ -24,6 +24,7 @@ import { Role } from "@prisma/client";
 import { env } from "../../config/env";
 import { prisma } from "../../lib/prisma";
 import { unauthorized } from "../../lib/http";
+import { endSessions, recordLogin, touchLogin, type LogoutReason } from "./logins";
 
 export const ACCESS_COOKIE = "cc_access";
 export const REFRESH_COOKIE = "cc_refresh";
@@ -86,6 +87,7 @@ export async function startSession(req: Request, res: Response, user: { id: stri
       ...clientMeta(req),
     },
   });
+  await recordLogin(req, user.id, session.familyId);
   setRefreshCookie(res, raw);
   setAccessCookie(res, signAccessToken({ sub: user.id, role: user.role, sid: session.id }));
   return session;
@@ -121,16 +123,13 @@ export async function rotateSession(req: Request, res: Response) {
       return session.user;
     }
     // Reuse of a rotated/revoked token: assume theft, kill the whole family.
-    await prisma.session.updateMany({
-      where: { familyId: session.familyId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+    await endSessions({ familyId: session.familyId }, "TOKEN_REUSE");
     clearAuthCookies(res);
     throw unauthorized("Session was revoked, please log in again", "SESSION_REVOKED");
   }
 
   if (!session.user.isActive) {
-    await prisma.session.updateMany({ where: { userId: session.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    await endSessions({ userId: session.userId }, "ACCOUNT_CHANGED");
     clearAuthCookies(res);
     throw unauthorized("This account has been disabled", "ACCOUNT_DISABLED");
   }
@@ -153,6 +152,7 @@ export async function rotateSession(req: Request, res: Response) {
     return created;
   });
 
+  await touchLogin(session.familyId);
   setRefreshCookie(res, nextRaw);
   setAccessCookie(res, signAccessToken({ sub: session.user.id, role: session.user.role, sid: next.id }));
   return session.user;
@@ -163,13 +163,9 @@ export async function endSession(req: Request, res: Response) {
   const raw = req.cookies?.[REFRESH_COOKIE];
   if (raw) {
     const s = await prisma.session.findUnique({ where: { tokenHash: sha256(raw) } });
-    if (s) {
-      await prisma.session.updateMany({ where: { familyId: s.familyId, revokedAt: null }, data: { revokedAt: new Date() } });
-    }
+    if (s) await endSessions({ familyId: s.familyId }, "LOGOUT");
   }
   clearAuthCookies(res);
 }
 
-export async function revokeAllSessions(userId: string) {
-  await prisma.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
-}
+export const revokeAllSessions = (userId: string, reason: LogoutReason) => endSessions({ userId }, reason);

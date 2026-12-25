@@ -16,6 +16,8 @@ import leaderboardRoutes from "./modules/leaderboard/leaderboard.routes";
 import workspaceRoutes from "./modules/workspace/workspace.routes";
 import analyticsRoutes from "./modules/analytics/analytics.routes";
 import userRoutes from "./modules/users/users.routes";
+import proctorRoutes from "./modules/proctor/proctor.routes";
+import aiRoutes from "./modules/ai/ai.routes";
 
 export function createApp() {
   const app = express();
@@ -45,6 +47,8 @@ export function createApp() {
   v1.use("/workspace", workspaceRoutes);
   v1.use("/analytics", analyticsRoutes);
   v1.use("/users", userRoutes);
+  v1.use("/proctor", proctorRoutes);
+  v1.use("/ai", aiRoutes);
   app.use("/api/v1", v1);
 
   app.use(notFoundHandler);

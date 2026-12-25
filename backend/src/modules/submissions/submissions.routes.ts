@@ -9,6 +9,7 @@ import { requireAuth } from "../../middlewares/auth";
 import { LANGUAGE_IDS } from "../../config/languages";
 import { createRun, createSubmission, getRun } from "../judge/judge.service";
 import { assertCanView } from "../problems/problems.service";
+import { activeExam, assertExamAccess } from "../proctor/proctor.service";
 
 const router = Router();
 
@@ -44,6 +45,19 @@ router.post("/", requireAuth, judgeLimiter, async (req, res) => {
   const problem = await prisma.problem.findUnique({ where: { id: body.problemId }, select: { id: true, isPublished: true } });
   if (!problem) throw notFound("Problem not found");
 
+  await assertExamAccess(req.auth, problem.id);
+
+  // A problem from a contest the student is taking counts for that contest wherever it is sent
+  // from; otherwise answers could be tried without the wrong-attempt penalty.
+  if (!body.contestId && req.auth!.role === Role.STUDENT) {
+    const now = new Date();
+    const running = await prisma.contestProblem.findFirst({
+      where: { problemId: problem.id, contest: { startTime: { lte: now }, endTime: { gte: now }, participants: { some: { userId: req.auth!.id } } } },
+      select: { contestId: true },
+    });
+    body.contestId = running?.contestId;
+  }
+
   if (body.contestId) {
     const now = new Date();
     const contest = await prisma.contest.findUnique({
@@ -70,6 +84,7 @@ router.post("/run", requireAuth, judgeLimiter, async (req, res) => {
     if (!problem) throw notFound("Problem not found");
     await assertCanView(problem, req.auth);
   }
+  await assertExamAccess(req.auth, body.problemId ?? null);
   const run = await createRun({ userId: req.auth!.id, ...body });
   ok(res, run, "Run queued", 202);
 });
@@ -88,6 +103,8 @@ router.get("/", requireAuth, async (req, res) => {
     ...(req.query.problemId ? { problemId: String(req.query.problemId) } : {}),
     ...(req.query.contestId ? { contestId: String(req.query.contestId) } : {}),
   };
+  const exam = req.auth!.role === Role.STUDENT ? await activeExam(req.auth!.id) : null;
+  if (exam) where.contestId = exam.contestId; // old solutions stay closed during an exam
   const [rows, total] = await Promise.all([
     prisma.submission.findMany({ where, select: listSelect, orderBy: { createdAt: "desc" }, skip, take: limit }),
     prisma.submission.count({ where }),
@@ -123,6 +140,10 @@ router.get("/:id", requireAuth, async (req, res) => {
   });
   if (!sub) throw notFound("Submission not found");
   if (sub.userId !== req.auth!.id && req.auth!.role !== Role.ADMIN) throw notFound("Submission not found");
+  if (req.auth!.role === Role.STUDENT) {
+    const exam = await activeExam(req.auth!.id);
+    if (exam && sub.contestId !== exam.contestId) throw forbidden("Older submissions are closed during an exam");
+  }
   ok(res, sub);
 });
 

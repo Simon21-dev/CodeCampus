@@ -22,4 +22,12 @@ Object.assign(process.env, {
   REFRESH_TOKEN_TTL_DAYS: "14",
   COOKIE_SECURE: "false",
   COOKIE_DOMAIN: "",
+  SECURE_APP_KEY: "test-secure-app-key",
+  SMTP_URL: "smtp://localhost:1",
+  SSO_ISSUER: "https://sso.test",
+  SSO_CLIENT_ID: "codecampus",
+  SSO_CLIENT_SECRET: "secret",
+  SSO_ALLOWED_DOMAINS: "college.test",
+  ANTHROPIC_API_KEY: "test-key",
+  AI_REQUESTS_PER_HOUR: "3",
 });

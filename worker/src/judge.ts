@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { config } from "./config";
 import { LANGUAGES, javaMainClass } from "./languages";
-import { outputsMatch } from "./compare";
+import { anyMatches, decimalsMatch, outputsMatch } from "./compare";
 import { openPermissions, prepareJobDir, runContainer } from "./sandbox";
 import type { FinalVerdict, JudgeJob, JudgeResult, TestResult, TestVerdict } from "./types";
 
@@ -27,6 +27,34 @@ const fail = (job: JudgeJob, verdict: FinalVerdict, error: string): JudgeResult 
   jobId: job.jobId, kind: job.kind, verdict, compileOutput: null, error,
   runtimeMs: 0, memoryKb: 0, passedCount: 0, totalCount: job.tests.length, tests: [],
 });
+
+/** Compares one output. CUSTOM is decided afterwards by the checker program (see runChecker). */
+function matches(job: JudgeJob, actual: string, expected: string): boolean {
+  const c = job.checker;
+  if (c?.type === "DECIMAL") return decimalsMatch(actual, expected, c.tolerance);
+  if (c?.type === "MULTIPLE") return anyMatches(actual, expected);
+  if (c?.type === "CUSTOM") return true;
+  return outputsMatch(actual, expected);
+}
+
+/**
+ * Runs the faculty checker in its own sandbox, once per test that ran cleanly. It reads
+ * {"input","expected","output"} as JSON on stdin and prints OK, or anything else for wrong.
+ * Returns an error message if the checker itself failed: that is never the student's fault.
+ */
+async function runChecker(job: JudgeJob, tests: TestResult[], outputs: string[]): Promise<string | null> {
+  if (job.checker?.type !== "CUSTOM") return null;
+  const ran = tests.flatMap((t, i) => (t.verdict === "ACCEPTED" ? [i] : []));
+  if (!ran.length) return null;
+  const res = await judge({
+    jobId: `${job.jobId}-check`, kind: "RUN", language: job.checker.language, code: job.checker.code,
+    timeLimitMs: 5000, memoryLimitMb: 256,
+    tests: ran.map((i) => ({ id: String(i), input: JSON.stringify({ input: job.tests[i].input, expected: job.tests[i].expectedOutput, output: outputs[i] }), expectedOutput: null })),
+  });
+  if (res.verdict !== "EXECUTED") return `The checker for this problem failed (${res.verdict}). Tell your faculty.`;
+  res.tests.forEach((r, n) => { if (!/^OK\b/i.test(r.stdout.trim())) tests[ran[n]].verdict = "WRONG_ANSWER"; });
+  return null;
+}
 
 export async function judge(job: JudgeJob): Promise<JudgeResult> {
   const lang = LANGUAGES[job.language];
@@ -66,6 +94,7 @@ export async function judge(job: JudgeJob): Promise<JudgeResult> {
     }
 
     const tests: TestResult[] = [];
+    const outputs: string[] = [];
     let wallKillReported = false;
     for (let i = 0; i < job.tests.length; i++) {
       const t = job.tests[i];
@@ -83,6 +112,7 @@ export async function judge(job: JudgeJob): Promise<JudgeResult> {
       const timeMs = Number(timeS) || 0;
       const memoryKb = Number(memS) || 0;
       const stdoutFull = t.expectedOutput !== null ? await readFull(path.join(dir, "out", `${i + 1}.out`)) : "";
+      outputs[i] = stdoutFull;
       const stdout = t.expectedOutput !== null ? stdoutFull.slice(0, PREVIEW_BYTES) : await readText(path.join(dir, "out", `${i + 1}.out`), EXECUTE_OUTPUT_BYTES);
       const stderr = await readText(path.join(dir, "out", `${i + 1}.err`), 4096);
 
@@ -92,13 +122,16 @@ export async function judge(job: JudgeJob): Promise<JudgeResult> {
       else if (exitCode === SIGXFSZ_EXIT) verdict = "RUNTIME_ERROR";
       else if (exitCode !== 0) verdict = "RUNTIME_ERROR";
       else if (t.expectedOutput === null) verdict = "EXECUTED";
-      else verdict = outputsMatch(stdoutFull, t.expectedOutput) ? "ACCEPTED" : "WRONG_ANSWER";
+      else verdict = matches(job, stdoutFull, t.expectedOutput) ? "ACCEPTED" : "WRONG_ANSWER";
 
       tests.push({
         id: t.id, verdict, timeMs: Math.min(timeMs, tlMs), memoryKb, exitCode,
         stdout, stderr: exitCode === SIGXFSZ_EXIT ? "Output limit exceeded (8 MB)" : stderr,
       });
     }
+
+    const checkerError = await runChecker(job, tests, outputs);
+    if (checkerError) return fail(job, "INTERNAL_ERROR", checkerError);
 
     const firstBad = tests.find((t) => t.verdict !== "ACCEPTED" && t.verdict !== "EXECUTED" && t.verdict !== "SKIPPED");
     const allExecuted = tests.every((t) => t.verdict === "EXECUTED");

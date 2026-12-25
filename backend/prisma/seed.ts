@@ -12,7 +12,7 @@ type Case = { input: string; hidden: boolean; explanation?: string };
 type Seed = {
   slug: string; title: string; topic: string; tags: string[]; published: boolean;
   statement: string; inputFormat: string; outputFormat: string; constraints: string;
-  solve: (input: string) => string; cases: Case[];
+  solve: (input: string) => string; cases: Case[]; checkerType?: "DECIMAL"; checkerTolerance?: number;
 };
 
 // Deterministic PRNG so hidden tests are the same on every machine.
@@ -21,6 +21,18 @@ const rnd = (lo: number, hi: number) => { s = (s * 1103515245 + 12345) % 2147483
 const arr = (n: number, lo: number, hi: number) => Array.from({ length: n }, () => rnd(lo, hi));
 
 const problems: Seed[] = [
+  {
+    slug: "circle-area", title: "Area of a Circle", topic: "Basics", tags: ["math", "decimal"], published: true, checkerType: "DECIMAL", checkerTolerance: 0.0001,
+    statement: "Given the radius **R** of a circle, print its area.\n\nAnswers within 0.0001 of the exact value are accepted, however many decimals you print.",
+    inputFormat: "One number R.", outputFormat: "The area of the circle.", constraints: "0 ≤ R ≤ 1000",
+    solve: (inp) => (Math.PI * Number(inp) ** 2).toFixed(6),
+    cases: [
+      { input: "1", hidden: false, explanation: "π × 1² = 3.14159…" },
+      { input: "2.5", hidden: false },
+      { input: "0", hidden: true },
+      { input: "1000", hidden: true },
+    ],
+  },
   {
     slug: "sum-of-two-numbers", title: "Sum of Two Numbers", topic: "Basics", tags: ["math", "implementation"], published: true,
     statement: "Read two integers **A** and **B** and print their sum.\n\nThis is the warm-up problem — use it to check how input and output work on CodeCampus.",
@@ -207,7 +219,7 @@ async function main() {
       data: {
         slug: p.slug, title: p.title, topic: p.topic, tags: p.tags, isPublished: p.published,
         statement: p.statement, inputFormat: p.inputFormat, outputFormat: p.outputFormat, constraints: p.constraints,
-        createdById: admin.id, languages: [],
+        createdById: admin.id, languages: [], checkerType: p.checkerType, checkerTolerance: p.checkerTolerance,
         testCases: { create: p.cases.map((c, i) => ({ input: c.input + "\n", expectedOutput: p.solve(c.input) + "\n", isHidden: c.hidden, explanation: c.explanation, order: i })) },
       },
     });
@@ -230,10 +242,23 @@ async function main() {
     });
     await prisma.contest.create({
       data: {
+        title: "Secure Exam Demo (CSE-2022)",
+        description: "Try the proctored exam: open it in the CodeCampus Secure app and link your phone.",
+        rules: "- Laptop locked, phone linked for the whole exam\n- Leaving either screen is a violation; the exam locks after 3\n- No AI help, discussion or saved snippets",
+        startTime: new Date(now - 60 * 60_000), endTime: new Date(now + 7 * 86_400_000), createdById: admin.id,
+        secureMode: true, requirePhone: true, maxViolations: 3, batches: ["CSE-2022"],
+        problems: { create: [
+          { problemId: ids["reverse-words"], label: "A", points: 100, order: 0 },
+          { problemId: ids["circle-area"], label: "B", points: 100, order: 1 },
+        ] },
+      },
+    });
+    await prisma.contest.create({
+      data: {
         title: "Mid-Semester Lab Assessment",
         description: "Lab assessment for CSE-2022. Problems unlock when the assessment starts.",
         rules: "- Individual work only\n- Any supported language",
-        startTime: new Date(now + 3 * 86_400_000), endTime: new Date(now + 3 * 86_400_000 + 3 * 3_600_000), createdById: admin.id,
+        secureMode: true, batches: ["CSE-2022"], startTime: new Date(now + 3 * 86_400_000), endTime: new Date(now + 3 * 86_400_000 + 3 * 3_600_000), createdById: admin.id,
         problems: { create: [
           { problemId: ids["maximum-subarray-sum"], label: "A", points: 100, order: 0 },
           { problemId: ids["balanced-brackets"], label: "B", points: 100, order: 1 },

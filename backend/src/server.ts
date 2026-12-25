@@ -5,6 +5,7 @@ import { createApp } from "./app";
 import { createSocketServer } from "./socket";
 import { prisma } from "./lib/prisma";
 import { redis } from "./lib/redis";
+import { closeExpiredLogins } from "./modules/auth/logins";
 import { connectRabbit } from "./lib/rabbitmq";
 import { startResultConsumer } from "./modules/judge/judge.service";
 
@@ -27,6 +28,7 @@ async function main() {
   await prisma.$connect();
   await ensureAdmin();
   // Housekeeping: drop long-expired sessions so the table does not grow forever.
+  await closeExpiredLogins();
   await prisma.session.deleteMany({ where: { expiresAt: { lt: new Date(Date.now() - 7 * 86_400_000) } } });
 
   const app = createApp();

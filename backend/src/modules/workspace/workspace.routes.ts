@@ -9,6 +9,7 @@ import { prisma } from "../../lib/prisma";
 import { badRequest, notFound, ok } from "../../lib/http";
 import { parse } from "../../middlewares/validate";
 import { requireAuth } from "../../middlewares/auth";
+import { assertNotInExam } from "../proctor/proctor.service";
 import { LANGUAGE_IDS } from "../../config/languages";
 
 const router = Router();
@@ -21,6 +22,8 @@ const snippetSchema = z.object({
 });
 
 router.use(requireAuth);
+// Saved snippets are notes: closed while the student sits a secure exam.
+router.use(async (req, _res, next) => { await assertNotInExam(req.auth); next(); });
 
 router.get("/snippets", async (req, res) => {
   const rows = await prisma.snippet.findMany({

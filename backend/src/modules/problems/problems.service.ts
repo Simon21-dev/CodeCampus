@@ -66,7 +66,7 @@ export async function getStudentView(slugOrId: string, auth?: AuthUser) {
   const total = stats.reduce((s, r) => s + r._count._all, 0);
   const accepted = stats.find((s) => s.verdict === "ACCEPTED")?._count._all ?? 0;
 
-  const { testCases, _count, createdById, ...rest } = problem;
+  const { testCases, _count, createdById, checkerCode, checkerLanguage, ...rest } = problem;
   return {
     ...rest,
     samples: testCases,

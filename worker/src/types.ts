@@ -9,7 +9,14 @@ export interface JudgeJob {
   timeLimitMs: number;
   memoryLimitMb: number;
   tests: Array<{ id: string; input: string; expectedOutput: string | null }>;
+  checker?: Checker; // default: EXACT
 }
+
+/** How outputs are compared. CUSTOM runs a faculty program that prints OK or WRONG. */
+export type Checker =
+  | { type: "EXACT" | "MULTIPLE" }
+  | { type: "DECIMAL"; tolerance: number }
+  | { type: "CUSTOM"; language: string; code: string };
 
 export type TestVerdict =
   | "ACCEPTED" | "WRONG_ANSWER" | "RUNTIME_ERROR" | "TIME_LIMIT_EXCEEDED"

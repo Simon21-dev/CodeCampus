@@ -13,7 +13,7 @@
  *   → more problems solved ranks higher; ties broken by who reached that count first.
  * Contest score   = points * 1e6 - penaltyMinutes   (ICPC-style)
  */
-import { Role } from "@prisma/client";
+import { Contest, Role, Verdict } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { redis } from "../../lib/redis";
 import { emitToRoom } from "../../lib/realtime";
@@ -27,11 +27,17 @@ const practiceScore = (solved: number, last: Date) => solved * 1e10 + (TIME_BASE
 
 // ─────────────────────────────── Practice ───────────────────────────────
 
-export async function recordPracticeSolve(userId: string, solvedAt: Date) {
+export async function recordPracticeSolve(userId: string) {
+  if (!(await redis.exists(PRACTICE_KEY))) { await rebuildPracticeLeaderboard(); return; }
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
   if (!user || user.role !== Role.STUDENT || !user.isActive) return; // disabled accounts and faculty testing their own problems are not ranked
-  const solved = await redis.hincrby(PRACTICE_SOLVED_KEY, userId, 1);
-  await redis.zadd(PRACTICE_KEY, practiceScore(solved, solvedAt), userId);
+  // Counted from the database, so a flushed Redis or results arriving out of order cannot skew it.
+  const { _count, _max } = await prisma.problemSolve.aggregate({
+    where: { userId, problem: { isPublished: true } }, _count: { _all: true }, _max: { firstSolvedAt: true },
+  });
+  if (!_max.firstSolvedAt) return;
+  await redis.hset(PRACTICE_SOLVED_KEY, userId, _count._all);
+  await redis.zadd(PRACTICE_KEY, practiceScore(_count._all, _max.firstSolvedAt), userId);
 }
 
 export async function rebuildPracticeLeaderboard() {
@@ -97,46 +103,64 @@ async function decoratePractice(ids: string[], offset: number) {
 
 // ─────────────────────────────── Contests ───────────────────────────────
 
-/**
- * Applies a judged contest submission to the contestant's standing.
- * Only submissions made while the contest was running count. Compilation and internal
- * errors are not penalised (ICPC convention).
- */
-export async function applyContestVerdict(sub: { contestId: string; userId: string; problemId: string; verdict: string; createdAt: Date }) {
-  const contest = await prisma.contest.findUnique({ where: { id: sub.contestId } });
-  if (!contest || sub.createdAt < contest.startTime || sub.createdAt > contest.endTime) return;
-  const cp = await prisma.contestProblem.findUnique({ where: { contestId_problemId: { contestId: sub.contestId, problemId: sub.problemId } } });
-  if (!cp) return;
+type Judged = { userId: string; problemId: string; verdict: string; createdAt: Date };
+const FREE = new Set(["COMPILATION_ERROR", "INTERNAL_ERROR"]); // not penalised (ICPC convention)
 
-  const key = { contestId_userId_problemId: { contestId: sub.contestId, userId: sub.userId, problemId: sub.problemId } };
-  const current = await prisma.contestProblemResult.findUnique({ where: key });
-  if (current?.solved) return;
-
-  if (sub.verdict === "ACCEPTED") {
-    const wrong = current?.wrongAttempts ?? 0;
-    const minutes = Math.floor((sub.createdAt.getTime() - contest.startTime.getTime()) / 60_000);
-    const penalty = minutes + wrong * contest.penaltyMinutes;
-    await prisma.contestProblemResult.upsert({
-      where: key,
-      create: { contestId: sub.contestId, userId: sub.userId, problemId: sub.problemId, wrongAttempts: 0, solved: true, solvedAt: sub.createdAt, points: cp.points, penalty },
-      update: { solved: true, solvedAt: sub.createdAt, points: cp.points, penalty },
-    });
-  } else if (sub.verdict !== "COMPILATION_ERROR" && sub.verdict !== "INTERNAL_ERROR") {
-    await prisma.contestProblemResult.upsert({
-      where: key,
-      create: { contestId: sub.contestId, userId: sub.userId, problemId: sub.problemId, wrongAttempts: 1 },
-      update: { wrongAttempts: { increment: 1 } },
-    });
-  } else {
-    return;
+/** Standing of one student on one problem, from their judged submissions in the order they were sent. */
+export function scoreProblem(contest: Pick<Contest, "startTime" | "endTime" | "penaltyMinutes">, points: number, subs: Judged[]) {
+  let wrongAttempts = 0;
+  for (const s of subs) {
+    if (s.createdAt < contest.startTime || s.createdAt > contest.endTime) continue;
+    if (s.verdict === "ACCEPTED") {
+      const minutes = Math.floor((s.createdAt.getTime() - contest.startTime.getTime()) / 60_000);
+      return { solved: true, solvedAt: s.createdAt, wrongAttempts, points, penalty: minutes + wrongAttempts * contest.penaltyMinutes };
+    }
+    if (!FREE.has(s.verdict)) wrongAttempts++;
   }
+  return { solved: false, solvedAt: null, wrongAttempts, points: 0, penalty: 0 };
+}
 
-  const totals = await prisma.contestProblemResult.aggregate({
-    where: { contestId: sub.contestId, userId: sub.userId, solved: true },
-    _sum: { points: true, penalty: true },
+const judged = { verdict: { notIn: [Verdict.PENDING, Verdict.RUNNING] } };
+const byTime = { orderBy: { createdAt: "asc" as const }, select: { userId: true, problemId: true, verdict: true, createdAt: true } };
+
+/**
+ * Updates a contestant's standing after a verdict. Recomputed from all their submissions rather
+ * than incremented, so duplicate deliveries and results judged out of order cannot change the score.
+ */
+export async function applyContestVerdict(sub: { contestId: string; userId: string; problemId: string }) {
+  const key = { contestId: sub.contestId, userId: sub.userId, problemId: sub.problemId };
+  const done = await prisma.$transaction(async (tx) => {
+    // One at a time per contestant: two verdicts may arrive together.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${sub.contestId}:${sub.userId}`}))`;
+    const cp = await tx.contestProblem.findUnique({ where: { contestId_problemId: { contestId: sub.contestId, problemId: sub.problemId } }, include: { contest: true } });
+    if (!cp) return false;
+    const result = scoreProblem(cp.contest, cp.points, await tx.submission.findMany({ where: { ...key, ...judged }, ...byTime }));
+    if (!result.solved && !result.wrongAttempts) return false;
+    await tx.contestProblemResult.upsert({ where: { contestId_userId_problemId: key }, create: { ...key, ...result }, update: result });
+    const totals = await tx.contestProblemResult.aggregate({ where: { contestId: sub.contestId, userId: sub.userId, solved: true }, _sum: { points: true, penalty: true } });
+    await redis.zadd(contestKey(sub.contestId), (totals._sum.points ?? 0) * 1e6 - (totals._sum.penalty ?? 0), sub.userId);
+    return true;
   });
-  await redis.zadd(contestKey(sub.contestId), (totals._sum.points ?? 0) * 1e6 - (totals._sum.penalty ?? 0), sub.userId);
-  emitToRoom(`contest:${sub.contestId}`, "contest:standings", { contestId: sub.contestId });
+  if (done) emitToRoom(`contest:${sub.contestId}`, "contest:standings", { contestId: sub.contestId });
+}
+
+/** Rescores everyone, after faculty change a contest's points, penalty, times or problems. */
+export async function rescoreContest(contestId: string) {
+  const contest = await prisma.contest.findUniqueOrThrow({ where: { id: contestId }, include: { problems: true } });
+  const points = new Map(contest.problems.map((p) => [p.problemId, p.points]));
+  const groups = new Map<string, Judged[]>();
+  for (const s of await prisma.submission.findMany({ where: { contestId, problemId: { in: [...points.keys()] }, ...judged }, ...byTime })) {
+    const k = `${s.userId}:${s.problemId}`;
+    groups.set(k, [...(groups.get(k) ?? []), s]);
+  }
+  const data = [...groups.values()]
+    .map((subs) => ({ contestId, userId: subs[0].userId, problemId: subs[0].problemId, ...scoreProblem(contest, points.get(subs[0].problemId)!, subs) }))
+    .filter((r) => r.solved || r.wrongAttempts);
+  await prisma.$transaction([
+    prisma.contestProblemResult.deleteMany({ where: { contestId } }),
+    prisma.contestProblemResult.createMany({ data }),
+  ]);
+  await rebuildContestLeaderboard(contestId);
 }
 
 export async function ensureContestParticipant(contestId: string, userId: string) {

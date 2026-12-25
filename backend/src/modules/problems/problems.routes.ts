@@ -10,6 +10,7 @@ import { rebuildPracticeLeaderboard } from "../leaderboard/leaderboard.service";
 import { DEFAULT_STARTER, LANGUAGES, LANGUAGE_IDS } from "../../config/languages";
 import { z } from "zod";
 import { createRun } from "../judge/judge.service";
+import { assertExamAccess } from "../proctor/proctor.service";
 
 const router = Router();
 
@@ -46,7 +47,9 @@ router.post("/tools/generate-outputs", requireAdmin, async (req, res) => {
 });
 
 router.get("/:slug", optionalAuth, async (req, res) => {
-  ok(res, await svc.getStudentView(String(req.params.slug), req.auth));
+  const problem = await svc.getStudentView(String(req.params.slug), req.auth);
+  await assertExamAccess(req.auth, problem.id);
+  ok(res, problem);
 });
 
 /** Full problem including hidden test cases — faculty only. */

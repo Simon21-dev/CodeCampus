@@ -24,6 +24,10 @@ const base = z.object({
   languages: z.array(z.enum(LANGUAGE_IDS)).default([]),
   starterCode: z.record(z.enum(LANGUAGE_IDS), z.string().max(20_000)).optional().nullable(),
   isPublished: z.boolean().default(false),
+  checkerType: z.enum(["EXACT", "DECIMAL", "MULTIPLE", "CUSTOM"]).default("EXACT"),
+  checkerTolerance: z.number().positive().max(1).default(0.000001),
+  checkerLanguage: z.enum(LANGUAGE_IDS).nullable().optional(),
+  checkerCode: z.string().max(64 * 1024).nullable().optional(),
   testCases: z.array(testCase).min(2).max(100),
 });
 
@@ -40,8 +44,14 @@ const checkCases = (cases: Array<{ isHidden: boolean }> | undefined, ctx: z.Refi
   if (hidden < 1) ctx.addIssue({ code: "custom", path: ["testCases"], message: "Add at least one hidden test case" });
 };
 
-export const createProblemSchema = base.superRefine((v, ctx) => checkCases(v.testCases, ctx));
-export const updateProblemSchema = base.partial().superRefine((v, ctx) => checkCases(v.testCases, ctx));
+const checkChecker = (v: { checkerType?: string; checkerLanguage?: string | null; checkerCode?: string | null }, ctx: z.RefinementCtx) => {
+  if (v.checkerType === "CUSTOM" && (!v.checkerLanguage || !v.checkerCode?.trim())) {
+    ctx.addIssue({ code: "custom", path: ["checkerCode"], message: "Write the checker program and choose its language" });
+  }
+};
+
+export const createProblemSchema = base.superRefine((v, ctx) => { checkCases(v.testCases, ctx); checkChecker(v, ctx); });
+export const updateProblemSchema = base.partial().superRefine((v, ctx) => { checkCases(v.testCases, ctx); checkChecker(v, ctx); });
 
 export const listQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),

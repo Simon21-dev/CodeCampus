@@ -23,6 +23,11 @@ const ADMIN_ONLY = [
   ["post", "/contests/x/publish-problems"],
   ["post", "/leaderboard/rebuild"],
   ["get", "/analytics/overview"],
+  ["get", "/users/logins"],
+  ["get", "/contests/x/export"],
+  ["get", "/contests/x/similarity"],
+  ["get", "/proctor/contests/x/monitor"],
+  ["post", "/proctor/sessions/x/unlock"],
 ] as const;
 
 describe("faculty-only endpoints", () => {

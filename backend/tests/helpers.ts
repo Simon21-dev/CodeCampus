@@ -12,7 +12,7 @@ export const PASSWORD = "Passw0rd123";
 const passwordHash = bcrypt.hashSync(PASSWORD, 4); // low cost: test speed only
 
 let n = 0;
-export const createUser = (role: Role = "STUDENT", data: { email?: string; isActive?: boolean } = {}) => {
+export const createUser = (role: Role = "STUDENT", data: { email?: string; isActive?: boolean; batch?: string } = {}) => {
   n += 1;
   return prisma.user.create({ data: { name: `User ${n}`, email: `user${n}@test.local`, role, passwordHash, ...data } });
 };
@@ -65,7 +65,7 @@ export const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000);
 export const createContest = (
   problems: Array<{ id: string; points?: number }>,
   participants: Array<{ id: string }> = [],
-  data: { startTime?: Date; endTime?: Date; penaltyMinutes?: number } = {},
+  data: { startTime?: Date; endTime?: Date; penaltyMinutes?: number; batches?: string[]; secureMode?: boolean; requirePhone?: boolean; maxViolations?: number } = {},
 ) =>
   prisma.contest.create({
     data: {
