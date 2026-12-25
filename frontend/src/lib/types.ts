@@ -13,6 +13,7 @@ export interface ProblemListItem {
   id: string; slug: string; title: string; topic: string; tags: string[]; isPublished: boolean;
   submissions: number; acceptanceRate: number | null; solved: boolean; createdAt: string;
 }
+export type CheckerType = "EXACT" | "DECIMAL" | "MULTIPLE" | "CUSTOM";
 export interface Sample { id: string; input: string; expectedOutput: string; explanation: string | null }
 export interface Problem {
   id: string; slug: string; title: string; statement: string; inputFormat: string; outputFormat: string;
@@ -20,11 +21,12 @@ export interface Problem {
   languages: string[]; starterCode: Record<string, string> | null; isPublished: boolean;
   samples: Sample[]; hiddenCount: number; totalTestCount: number;
   stats: { submissions: number; accepted: number; acceptanceRate: number };
+  checkerType: CheckerType; checkerTolerance: number;
   solved: boolean; activeContest: { id: string; title: string; endTime: string } | null;
 }
 export interface TestCaseInput { id?: string; input: string; expectedOutput: string; isHidden: boolean; explanation?: string | null }
 export interface ProblemFull extends Omit<Problem, "samples" | "hiddenCount" | "totalTestCount" | "stats" | "solved" | "activeContest"> {
-  testCases: TestCaseInput[];
+  testCases: TestCaseInput[]; checkerLanguage: string | null; checkerCode: string | null;
 }
 
 export interface TestResultView {
@@ -48,10 +50,17 @@ export interface RunResult {
   result: null | { verdict: Verdict; compileOutput: string | null; runtimeMs: number; memoryKb: number; passedCount: number; totalCount: number; tests: RunTest[] };
 }
 
+export type ExamState = "ACTIVE" | "WAITING_PHONE" | "PHONE_AWAY" | "APP_OFFLINE" | "LOCKED" | "ENDED";
+export interface ExamView {
+  id: string; contestId: string; state: ExamState; startedAt: string; endedAt: string | null; lockReason: string | null; violationCount: number; maxViolations: number;
+  requirePhone: boolean; laptopDevice: string; phoneDevice: string | null; endTime: string;
+}
+
 export type ContestStatus = "UPCOMING" | "RUNNING" | "ENDED";
 export interface ContestListItem {
   id: string; title: string; description: string; startTime: string; endTime: string; status: ContestStatus;
   problemCount: number; participantCount: number; registered: boolean; penaltyMinutes: number;
+  batches: string[]; secureMode: boolean; requirePhone: boolean; maxViolations: number;
 }
 export interface ContestDetail extends ContestListItem {
   rules: string; serverTime: string;

@@ -1,0 +1,46 @@
+{
+  "name": "codecampus-secure",
+  "productName": "CodeCampus Secure",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Locked-down desktop app for proctored CodeCampus exams",
+  "author": "CodeCampus",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "build:helper": "x86_64-w64-mingw32-gcc -O2 -s -Wall -o bin/keylock.exe native/keylock.c -luser32",
+    "build:win": "electron-builder --win zip --x64",
+    "build:linux": "electron-builder --linux zip --x64",
+    "build:mac": "electron-builder --mac zip"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "in.codecampus.secure",
+    "files": [
+      "*.js",
+      "*.html",
+      "package.json",
+      "!*.test.js"
+    ],
+    "extraFiles": [
+      {
+        "from": "codecampus.config.json",
+        "to": "codecampus.config.json"
+      },
+      {
+        "from": "bin/keylock.exe",
+        "to": "resources/keylock.exe"
+      }
+    ],
+    "win": {
+      "signAndEditExecutable": false
+    },
+    "linux": {
+      "category": "Education"
+    }
+  }
+}

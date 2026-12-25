@@ -1,10 +1,11 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ExamProvider } from "./context/ExamContext";
 import Layout from "./components/Layout";
 import { RequireAdmin, RequireAuth } from "./components/Guards";
 import { Loading } from "./components/ui";
-import { AdminLoginPage, LoginPage, SignupPage } from "./pages/AuthPages";
+import { AdminLoginPage, ForgotPasswordPage, LoginPage, ResetPasswordPage, SignupPage } from "./pages/AuthPages";
 
 // Code-split heavier pages (editor, charts) so the login screen loads instantly.
 const Dashboard = lazy(() => import("./pages/Dashboard"));
@@ -24,6 +25,10 @@ const AdminContests = lazy(() => import("./pages/admin/AdminContests"));
 const ContestEditor = lazy(() => import("./pages/admin/ContestEditor"));
 const AdminUsers = lazy(() => import("./pages/admin/AdminUsers"));
 const AdminSubmissions = lazy(() => import("./pages/admin/AdminSubmissions"));
+const AdminLogins = lazy(() => import("./pages/admin/AdminLogins"));
+const ExamMonitor = lazy(() => import("./pages/admin/ExamMonitor"));
+const Similarity = lazy(() => import("./pages/admin/Similarity"));
+const PhonePage = lazy(() => import("./pages/PhonePage"));
 
 function GuestOnly({ children }: { children: JSX.Element }) {
   const { user, loading } = useAuth();
@@ -47,10 +52,15 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <ExamProvider>
         <Routes>
           <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
           <Route path="/signup" element={<GuestOnly><SignupPage /></GuestOnly>} />
           <Route path="/admin/login" element={<GuestOnly><AdminLoginPage /></GuestOnly>} />
+
+          <Route path="/forgot-password" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/phone" element={<Suspense fallback={<Loading />}><PhonePage /></Suspense>} />
 
           <Route path="/" element={shell(<StudentHome />)} />
           <Route path="/problems" element={shell(<Problems />, "public")} />
@@ -70,11 +80,15 @@ export default function App() {
           <Route path="/admin/contests" element={shell(<AdminContests />, "admin")} />
           <Route path="/admin/contests/new" element={shell(<ContestEditor />, "admin")} />
           <Route path="/admin/contests/:id/edit" element={shell(<ContestEditor />, "admin")} />
+          <Route path="/admin/contests/:id/monitor" element={shell(<ExamMonitor />, "admin")} />
+          <Route path="/admin/contests/:id/similarity" element={shell(<Similarity />, "admin")} />
+          <Route path="/admin/logins" element={shell(<AdminLogins />, "admin")} />
           <Route path="/admin/users" element={shell(<AdminUsers />, "admin")} />
           <Route path="/admin/submissions" element={shell(<AdminSubmissions />, "admin")} />
 
           <Route path="*" element={<Layout><div className="py-24 text-center"><h1 className="font-display text-5xl font-bold">404</h1><p className="mt-2 text-muted">This page does not exist.</p><Link to="/" className="btn-primary mt-6">Go home</Link></div></Layout>} />
         </Routes>
+        </ExamProvider>
       </BrowserRouter>
     </AuthProvider>
   );

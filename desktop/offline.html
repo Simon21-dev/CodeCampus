@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>CodeCampus Secure</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #090b12; color: #e7eaf3; font: 15px/1.6 system-ui, sans-serif; }
+  main { max-width: 460px; padding: 32px; text-align: center; }
+  h1 { font-size: 24px; margin: 0 0 8px; } p { color: #929bb0; } code { color: #c3b4ff; }
+  button { margin: 12px 4px; padding: 10px 18px; border: 0; border-radius: 9px; background: #7355e8; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button.plain { background: #1c2230; }
+</style>
+<main>
+  <h1>The server cannot be reached</h1>
+  <p>CodeCampus Secure could not open <code id="url"></code>. Check the network connection, or ask your invigilator. It tries again every 5 seconds.</p>
+  <button id="retry">Try again</button><button id="quit" class="plain">Close app</button>
+</main>
+<script>
+  const url = new URLSearchParams(location.search).get("url");
+  document.getElementById("url").textContent = url;
+  const retry = () => { location.href = url; };
+  document.getElementById("retry").onclick = retry;
+  document.getElementById("quit").onclick = () => window.codecampusSecure.quit();
+  setTimeout(retry, 5000);
+</script>
+</html>

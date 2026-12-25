@@ -4,7 +4,7 @@ A college coding platform: practice problems with hidden test cases, timed conte
 ICPC-style standings, per-problem discussion, a leaderboard, a personal code workspace, and
 faculty analytics. Code is compiled and run in **six languages (C, C++, Java, JavaScript,
 TypeScript, Python)** inside isolated, throw-away **Docker containers**. Everything is
-self-hosted with no paid APIs.
+self-hosted. Nothing paid is required; AI hints are optional and need an API key.
 
 Final-year B.Tech (CSE) project, Jorhat Engineering College.
 
@@ -74,6 +74,13 @@ drops the parts that cost RAM without helping a college deployment (see §4).
 | Feature | What it does |
 |---|---|
 | **Authentication & sessions** | Accounts are e-mail + password, stored in the database (bcrypt hash only, never the plain password); no e-mail verification step. **Two separate portals:** `/login` (Student) and `/admin/login` (Faculty/Admin). Each accepts only its own role, so a student cannot sign in through the faculty portal and vice versa. Students sign up themselves and are signed in immediately. Faculty accounts are created by an existing admin. 15-minute access JWT + 14-day refresh token, rotated on every refresh, with reuse detection (a stolen old token revokes the whole session family). Active-sessions list, "log out other devices", change password. |
+| **Secure exams** | Locked laptop app plus a linked phone, live monitoring, automatic lock after repeated violations. See [docs/SECURE-EXAMS.md](docs/SECURE-EXAMS.md). |
+| **Login history** | Login time, logout time, device and IP address of every sign-in, with filters and Excel export. |
+| **Batches and marks** | Contests can be limited to batches; marks, attendance and the exam log export to Excel. |
+| **Code similarity** | Finds copied programs in a contest even after renaming and reformatting, with a side-by-side view. |
+| **Answer checking** | Exact text, decimal tolerance, several accepted answers, or a faculty checker program run in the sandbox. |
+| **AI help** | Hints and code review while practising only. The server refuses it to anyone in a running contest and for any problem in one. |
+| **Sign-in options** | Password reset by e-mail and college single sign-on (OpenID Connect), each switched on in `.env`. |
 | **Account management** | Faculty portal → Users: add student or faculty accounts, reset a forgotten password (signs the user out everywhere), disable/enable accounts (disabled users cannot log in and leave the leaderboard), change roles. |
 | **Problems** | Faculty create problems in Markdown with input/output format, constraints, topic, tags, time and memory limits, allowed languages and starter code. **No difficulty levels.** Each problem has **1–5 visible sample tests** (shown to students with explanations) and **at least one hidden test** (up to 100 in total). The editor can generate expected outputs by running a reference solution. Problems can be kept as drafts. |
 | **Run vs Submit** | *Run* uses the samples or custom input and is not recorded. *Submit* judges against every test. Students see full details for samples and only pass/fail, time and memory for hidden tests, as on LeetCode. |
@@ -183,7 +190,7 @@ Open **http://localhost:5173**. Vite proxies `/api` and `/socket.io` to the API 
 * **Students:** http://localhost:8080/login. New students click **Create an account** and are signed in straight away.
 * **Faculty / Admin:** http://localhost:8080/admin/login (or the **Faculty / Admin** tab on the login page).
   The first admin comes from `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env`. Add more faculty from **Users → Add account**.
-* **Forgotten password:** there is no e-mail, so an admin sets a new one from **Users → Reset password**.
+* **Forgotten password:** set `SMTP_URL` to let users reset it by e-mail. Without it, an admin sets a new one from **Users → Reset password**.
   Users can change their own password on their Profile page.
 
 ### Demo accounts (created by the seed)
@@ -210,7 +217,9 @@ worker/             judge worker
   sandbox/          Dockerfile (all toolchains) + run.sh (compile + run all tests)
   src/              RabbitMQ consumer, sandbox runner, verdict logic, output compare (+ tests)
 frontend/           React app (pages/, components/, lib/, context/), nginx.conf
+desktop/            CodeCampus Secure: the locked exam app (Electron + a Windows keyboard lock in C)
 docker-compose.yml  full stack
+docs/SECURE-EXAMS.md  setup, rules and limits of secure exams
 docs/screenshots/   UI screenshots
 ```
 
@@ -218,14 +227,16 @@ docs/screenshots/   UI screenshots
 
 | Area | Endpoints |
 |---|---|
-| auth | `POST signup` (student) · `POST student/login` · `POST admin/login` · `POST refresh, logout, logout-all` · `GET/PATCH me` · `PUT change-password` · `GET sessions` · `DELETE sessions/:id` |
+| auth | `POST signup` (student) · `POST student/login` · `POST admin/login` · `POST refresh, logout, logout-all` · `GET/PATCH me` · `PUT change-password` · `GET sessions` · `DELETE sessions/:id` · `GET config` · `POST forgot-password, reset-password` · `GET sso/start, sso/callback` |
+| proctor | laptop: `POST /contests/:id/challenge, start` · `POST /sessions/:id/heartbeat, events, pair-code, finish` · phone: `POST /phone/link, status` · admin: `GET /contests/:id/monitor`, `GET /sessions/:id/events`, `POST /sessions/:id/{unlock,lock,end,reopen,reset-phone}` |
+| ai | `POST /help` (practice only) |
 | problems | `GET / (search, topic, tag, page)` · `GET /languages` · `GET /meta/tags` · `GET /:slug` · admin: `POST /`, `PUT /:id`, `PATCH /:id/publish`, `DELETE /:id`, `GET /:id/full`, `POST /tools/generate-outputs` |
 | submissions | `POST /` (submit) · `POST /run` · `GET /runs/:id` · `GET /` (mine) · `GET /:id` · admin `GET /all` |
-| contests | `GET /` · `GET /:id` · `POST /:id/register` · `DELETE /:id/register` · `GET /:id/leaderboard` · admin: `POST /`, `PUT /:id`, `DELETE /:id`, `GET /:id/participants`, `POST /:id/publish-problems` |
+| contests | `GET /` · `GET /:id` · `POST /:id/register` · `DELETE /:id/register` · `GET /:id/leaderboard` · admin: `POST /`, `PUT /:id`, `DELETE /:id`, `GET /:id/participants`, `POST /:id/publish-problems`, `GET /:id/export` (Excel), `GET /:id/similarity` |
 | discussions | `GET/POST /problems/:problemId/messages` · `PATCH/DELETE /messages/:id` |
 | leaderboard | `GET /` · admin `POST /rebuild` |
 | workspace | `GET/POST /snippets` · `GET/PUT/DELETE /snippets/:id` |
-| users (admin) | `GET /?role=&q=` · `POST /` (create account) · `PATCH /:id` (details, enable/disable) · `POST /:id/password` (reset) · `PATCH /:id/role` |
+| users (admin) | `GET /?role=&q=` · `POST /` (create account) · `PATCH /:id` (details, enable/disable) · `POST /:id/password` (reset) · `PATCH /:id/role` · `GET /batches` · `GET /logins`, `GET /logins/export` |
 | analytics | `GET /me` · admin `GET /overview` |
 
 Every response uses the same envelope: `{ Success, Message, Data, Errors }`.
@@ -234,7 +245,7 @@ Every response uses the same envelope: `{ Success, Message, Data, Errors }`.
 
 * Type checks: `backend` `tsc --noEmit`, `worker` `tsc --noEmit`, `frontend` `tsc -b` plus a production build all pass.
 * Worker unit tests: `cd worker && npm test` (output comparison).
-* Backend API tests: `cd backend && npm ci && npx prisma generate`, then `npm run test:services` (starts a throw-away Postgres and Redis in Docker), `npm test`, and `npm run test:services:down`. They cover login and sessions, roles, hidden test cases and contest scoring against a real database; only RabbitMQ and the judge are simulated.
+* Backend API tests: `cd backend && npm ci && npx prisma generate`, then `npm run test:services` (starts a throw-away Postgres and Redis in Docker), `npm test`, and `npm run test:services:down`. They cover login and sessions, login history, roles, hidden test cases, contest scoring, secure exams, plagiarism, exports, password reset, single sign-on and AI limits against a real database; only RabbitMQ and the judge are simulated.
 * Judge matrix (all 6 languages): Accepted, Wrong Answer, Compilation Error (C, TS type error, Python syntax), Runtime Error, TLE, MLE, network blocked, fork bomb, read-only filesystem.
 * API scenarios: sign-up (signed in at once, `role` in the body ignored), duplicate e-mail rejected, each portal rejects the other role, admin creates faculty, password reset and disabling revoke sessions, refresh/logout, refresh-token reuse after logout rejected, theft detection revokes the family, a student cannot self-assign admin, hidden tests never returned, contest gating (unregistered → 403, draft problem hidden before registering), discussion locked during a contest, ICPC penalty maths.
 * Browser end-to-end (Playwright): student and faculty portals, sign-up, wrong-portal message, admin creates faculty and resets passwords, login, problem list, Monaco editor, Run, Submit, Wrong Answer, discussion, contest register and standings, leaderboard, workspace, silent token refresh, admin analytics, problem editor with output generator. No console errors.
@@ -242,7 +253,16 @@ Every response uses the same envelope: `{ Success, Message, Data, Errors }`.
 
 ## 10. Known limitations and future work
 
-* E-mail based password recovery (would need an SMTP account), and optional Google/GitHub sign-in.
-* Plagiarism detection (MOSS-style similarity) between contest submissions.
-* Special judges (problems with several valid answers or floating-point tolerance) and interactive problems.
-* Kubernetes or gVisor (`--runtime=runsc`) for stronger sandboxing in a public deployment.
+* What secure exams cannot prevent is listed in [docs/SECURE-EXAMS.md](docs/SECURE-EXAMS.md#what-it-cannot-do).
+* An Android/iOS app that locks the phone itself, instead of noticing when the exam screen is left.
+* Interactive problems.
+* gVisor (`--runtime=runsc`) for stronger sandboxing and automatic scaling of workers.
+
+### Optional features
+
+| Feature | Set in `.env` |
+|---|---|
+| Secure exams | `SECURE_APP_KEY`, and `PUBLIC_URL` that phones can reach |
+| Password reset by e-mail | `SMTP_URL`, `MAIL_FROM` |
+| College single sign-on | `SSO_ISSUER`, `SSO_CLIENT_ID`, `SSO_CLIENT_SECRET`, `SSO_ALLOWED_DOMAINS` |
+| AI help | `ANTHROPIC_API_KEY` ([create one](https://platform.claude.com)). Paid per use; the problem and the student's code are sent to Anthropic. `AI_REQUESTS_PER_HOUR` limits each student. |

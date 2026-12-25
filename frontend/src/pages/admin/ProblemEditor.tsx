@@ -5,15 +5,26 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, errorMessage, get, post, put } from "../../lib/api";
 import { waitForRun } from "../../lib/judge";
 import { loadLanguages } from "../../lib/languages";
-import type { Language, ProblemFull, TestCaseInput } from "../../lib/types";
+import type { CheckerType, Language, ProblemFull, TestCaseInput } from "../../lib/types";
 import CodeEditor from "../../components/CodeEditor";
 import Markdown from "../../components/Markdown";
 import { Badge, Field, Loading, Notice, PageHeader, Spinner } from "../../components/ui";
 
 const blankCase = (hidden: boolean): TestCaseInput => ({ input: "", expectedOutput: "", isHidden: hidden, explanation: "" });
 
+const CHECKER_EXAMPLE = `import json, sys
+
+t = json.load(sys.stdin)   # t["input"], t["expected"], t["output"]
+nums = list(map(int, t["output"].split()))
+
+# Example: any two numbers that add up to the target are correct.
+target = int(t["input"].split()[0])
+print("OK" if len(nums) == 2 and sum(nums) == target else "WRONG")
+`;
+
 const EMPTY = {
   title: "", slug: "", statement: "", inputFormat: "", outputFormat: "", constraints: "", topic: "General", tags: "",
+  checkerType: "EXACT" as CheckerType, checkerTolerance: 0.000001, checkerLanguage: "python", checkerCode: "",
   timeLimitMs: 2000, memoryLimitMb: 256, languages: [] as string[], isPublished: false,
   testCases: [blankCase(false), blankCase(false), blankCase(false), blankCase(true), blankCase(true)],
 };
@@ -38,6 +49,7 @@ export default function ProblemEditor() {
       setForm({
         title: p.title, slug: p.slug, statement: p.statement, inputFormat: p.inputFormat, outputFormat: p.outputFormat, constraints: p.constraints,
         topic: p.topic, tags: p.tags.join(", "), timeLimitMs: p.timeLimitMs, memoryLimitMb: p.memoryLimitMb, languages: p.languages,
+        checkerType: p.checkerType, checkerTolerance: p.checkerTolerance, checkerLanguage: p.checkerLanguage ?? "python", checkerCode: p.checkerCode ?? "",
         isPublished: p.isPublished, testCases: p.testCases.map((t) => ({ input: t.input, expectedOutput: t.expectedOutput, isHidden: t.isHidden, explanation: t.explanation ?? "" })),
       });
     }).catch((e) => setError({ message: errorMessage(e) })).finally(() => setLoading(false));
@@ -74,6 +86,7 @@ export default function ProblemEditor() {
     const body = {
       ...form,
       slug: form.slug || undefined,
+      ...(form.checkerType === "CUSTOM" ? {} : { checkerLanguage: null, checkerCode: null }),
       tags: form.tags.split(",").map((t) => t.trim()).filter(Boolean),
       testCases: form.testCases.map((t) => ({ ...t, explanation: t.explanation || null })),
     };
@@ -173,6 +186,25 @@ export default function ProblemEditor() {
             </div>
           ))}
         </div>
+      </div>
+
+      <div className="card mt-4 overflow-hidden">
+        <div className="flex flex-wrap items-end gap-4 px-5 py-4">
+          <Field label="How answers are checked">
+            <select className="input" value={form.checkerType} onChange={(e) => { const t = e.target.value as CheckerType; setForm({ ...form, checkerType: t, checkerCode: t === "CUSTOM" && !form.checkerCode ? CHECKER_EXAMPLE : form.checkerCode }); }}>
+              <option value="EXACT">Exact text</option><option value="DECIMAL">Decimal numbers (small error allowed)</option><option value="MULTIPLE">Several accepted answers</option><option value="CUSTOM">Checker program</option>
+            </select>
+          </Field>
+          {form.checkerType === "DECIMAL" && <Field label="Allowed error"><input className="input w-36" type="number" step="any" min="0.000000001" max={1} value={form.checkerTolerance} onChange={(e) => set("checkerTolerance", Number(e.target.value))} /></Field>}
+          {form.checkerType === "CUSTOM" && <Field label="Checker language"><select className="input" value={form.checkerLanguage} onChange={(e) => set("checkerLanguage", e.target.value)}>{languages.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select></Field>}
+          <p className="max-w-xl flex-1 text-xs text-muted">{{
+            EXACT: "The output must match line by line. Trailing spaces are ignored.",
+            DECIMAL: "Words must match. Numbers may differ by this much, or by this fraction of the answer when it is larger than 1.",
+            MULTIPLE: "In “Expected output”, put a line containing only ---OR--- between the accepted answers.",
+            CUSTOM: "Reads JSON with input, expected and output, and prints OK or WRONG. It runs in the same sandbox as student code. Students never see it.",
+          }[form.checkerType]}</p>
+        </div>
+        {form.checkerType === "CUSTOM" && <div className="h-[260px] border-t border-line"><CodeEditor language={form.checkerLanguage} value={form.checkerCode} onChange={(v) => set("checkerCode", v)} /></div>}
       </div>
 
       <div className="card mt-4 overflow-hidden">

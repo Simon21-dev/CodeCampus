@@ -14,7 +14,7 @@ export default function ProblemPage() {
   return (
     <ProblemSolver key={data.id} problem={data}
       header={data.activeContest ? (
-        <Notice tone="warn"><Swords className="mr-1 inline h-4 w-4" /> This problem is part of the running contest <Link className="font-semibold underline" to={`/contests/${data.activeContest.id}`}>{data.activeContest.title}</Link>. Submissions here are practice only — submit from the contest page for them to count.</Notice>
+        <Notice tone="warn"><Swords className="mr-1 inline h-4 w-4" /> This problem is part of the running contest <Link className="font-semibold underline" to={`/contests/${data.activeContest.id}`}>{data.activeContest.title}</Link>. If you joined the contest, answers sent from here count for it too.</Notice>
       ) : undefined} />
   );
 }

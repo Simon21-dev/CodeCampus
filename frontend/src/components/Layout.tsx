@@ -1,11 +1,13 @@
 import clsx from "clsx";
 import {
-  BarChart3, Braces, Code2, FileCode2, LayoutDashboard, LogOut, Menu, ShieldCheck, Trophy, UserRound, Users, X, ListChecks, Swords,
+  BarChart3, Braces, Code2, FileCode2, LayoutDashboard, LogOut, Menu, ShieldCheck, Trophy, UserRound, Users, X, LogIn, ListChecks, Swords,
 } from "lucide-react";
 import { ReactNode, useState } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { Navigate, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { ExamBar, useExam } from "../context/ExamContext";
+import { errorMessage } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Avatar } from "./ui";
+import { Avatar, Notice } from "./ui";
 
 const studentNav = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
@@ -22,6 +24,7 @@ const adminNav = [
   { to: "/admin/contests", label: "Contests", icon: Trophy },
   { to: "/admin/submissions", label: "Submissions", icon: ListChecks },
   { to: "/admin/users", label: "Users", icon: Users },
+  { to: "/admin/logins", label: "Login History", icon: LogIn },
 ];
 
 function NavItem({ to, label, icon: Icon, end, onClick }: { to: string; label: string; icon: typeof Code2; end?: boolean; onClick?: () => void }) {
@@ -41,6 +44,18 @@ export default function Layout({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const close = () => setOpen(false);
+  const { exam, elsewhere, finish } = useExam();
+  const { pathname } = useLocation();
+
+  // During an exam there is only the exam: no menu, no other pages.
+  if (exam) {
+    const home = `/contests/${exam.contestId}`;
+    if (!pathname.startsWith(home)) return <Navigate to={home} replace />;
+    const end = () => {
+      if (confirm("Finish the exam? You cannot open it again.")) finish().then(() => navigate(home)).catch((e) => alert(errorMessage(e)));
+    };
+    return <div className="min-h-full"><ExamBar onFinish={end} /><main className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6">{children}</main></div>;
+  }
 
   return (
     <div className="min-h-full">
@@ -96,7 +111,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <button onClick={() => setOpen(true)}><Menu className="h-5 w-5" /></button>
           <span className="font-display font-bold">CodeCampus</span>
         </header>
-        <main className="mx-auto max-w-[1400px] px-4 py-7 sm:px-8">{children}</main>
+        <main className="mx-auto max-w-[1400px] px-4 py-7 sm:px-8">{elsewhere && <div className="mb-4"><Notice tone="warn">You are in an exam on another device. Problems, notes and discussion are closed here until you finish it.</Notice></div>}{children}</main>
       </div>
     </div>
   );

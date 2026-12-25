@@ -15,21 +15,22 @@ export class ApiError extends Error {
 type Envelope<T> = { Success: boolean; Message: string; Data: T; Errors: { code?: string; details?: unknown } | null };
 
 const BASE = "/api/v1";
-let refreshing: Promise<boolean> | null = null;
+let refreshing: Promise<boolean | null> | null = null;
 const sessionEndedListeners = new Set<() => void>();
 export const onSessionEnded = (fn: () => void) => { sessionEndedListeners.add(fn); return () => { sessionEndedListeners.delete(fn); }; };
 
-export function refreshSession(): Promise<boolean> {
+/** true: refreshed. false: the session is over. null: no answer, so nothing is known (network down). */
+export function refreshSession(): Promise<boolean | null> {
   if (!refreshing) {
     refreshing = fetch(`${BASE}/auth/refresh`, { method: "POST", credentials: "include" })
-      .then((r) => r.ok)
-      .catch(() => false)
+      .then((r) => (r.ok ? true : r.status < 500 ? false : null))
+      .catch(() => null)
       .finally(() => setTimeout(() => { refreshing = null; }, 0));
   }
   return refreshing;
 }
 
-const NO_REFRESH = ["/auth/student/login", "/auth/admin/login", "/auth/refresh", "/auth/signup", "/auth/logout"];
+const NO_REFRESH = ["/auth/student/login", "/auth/admin/login", "/auth/refresh", "/auth/signup", "/auth/logout", "/auth/forgot-password", "/auth/reset-password", "/auth/config"];
 
 export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}, retried = false): Promise<T> {
   const { json, ...rest } = init;
@@ -41,7 +42,10 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   });
 
   if (res.status === 401 && !retried && !NO_REFRESH.some((p) => path.startsWith(p))) {
-    if (await refreshSession()) return api<T>(path, init, true);
+    const refreshed = await refreshSession();
+    if (refreshed) return api<T>(path, init, true);
+    // Losing the network must not sign anyone out: in the desktop app that would unlock the laptop.
+    if (refreshed === null) throw new Error("The server cannot be reached. Check your connection.");
     sessionEndedListeners.forEach((fn) => fn());
   }
 
@@ -59,3 +63,16 @@ export const patch = <T,>(p: string, json?: unknown) => api<T>(p, { method: "PAT
 export const del = <T,>(p: string) => api<T>(p, { method: "DELETE" });
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
+
+/** Downloads a file from the API, refreshing the session first if it has run out. */
+export async function download(path: string, fallbackName: string) {
+  await get("/auth/me");
+  const res = await fetch(`${BASE}${path}`, { credentials: "include" });
+  if (!res.ok) throw new ApiError((await res.json().catch(() => null))?.Message ?? `Download failed (${res.status})`, res.status);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? fallbackName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { CheckCircle2, ChevronDown, Clock, Cpu, EyeOff, FlaskConical, MessageSquare, Play, RotateCcw, Send, Terminal } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clock, Cpu, EyeOff, FlaskConical, MessageSquare, Play, RotateCcw, Send, Sparkles, Terminal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { errorMessage, get, post } from "../lib/api";
@@ -8,16 +8,19 @@ import { LANG_LABEL, timeAgo } from "../lib/format";
 import { waitForRun, waitForSubmission } from "../lib/judge";
 import { loadLanguages } from "../lib/languages";
 import type { Language, Paged, Problem, RunResult, Submission, SubmissionRow } from "../lib/types";
+import { useServerConfig } from "../lib/serverConfig";
+import AiHelp from "./AiHelp";
 import CodeEditor from "./CodeEditor";
 import DiscussionPanel from "./DiscussionPanel";
 import Markdown from "./Markdown";
 import { RunResultView, SubmissionResultView } from "./ResultPanel";
 import { Badge, Notice, Spinner, Tabs, VerdictBadge } from "./ui";
 
-type LeftTab = "description" | "submissions" | "discussion";
+type LeftTab = "description" | "submissions" | "discussion" | "ai";
 type ConsoleTab = "testcases" | "result";
 
-const storageKey = (problemId: string, lang: string) => `cc:code:${problemId}:${lang}`;
+/** Drafts are kept per person (lab computers are shared) and per contest (an exam starts from a clean editor). */
+const storageKey = (userId: string, scope: string, problemId: string, lang: string) => `cc:code:${userId}:${scope}:${problemId}:${lang}`;
 
 function Samples({ problem }: { problem: Problem }) {
   return (
@@ -70,6 +73,8 @@ function SubmissionsTab({ problemId, contestId, refreshKey, onOpen }: { problemI
 export default function ProblemSolver({ problem, contestId, header }: { problem: Problem; contestId?: string; header?: React.ReactNode }) {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const config = useServerConfig();
+  const draftKey = (l: string) => storageKey(user?.id ?? "guest", contestId ?? "practice", problem.id, l);
   const [languages, setLanguages] = useState<Language[]>([]);
   const allowed = useMemo(() => languages.filter((l) => !problem.languages.length || problem.languages.includes(l.id)), [languages, problem.languages]);
   const [lang, setLang] = useState(() => localStorage.getItem("cc:lang") || "cpp");
@@ -93,10 +98,10 @@ export default function ProblemSolver({ problem, contestId, header }: { problem:
     if (!allowed.length) return;
     const effective = allowed.some((l) => l.id === lang) ? lang : allowed[0].id;
     if (effective !== lang) { setLang(effective); return; }
-    setCode(localStorage.getItem(storageKey(problem.id, effective)) ?? starterFor(effective));
-  }, [allowed, lang, problem.id, starterFor]);
+    setCode(localStorage.getItem(draftKey(effective)) ?? starterFor(effective));
+  }, [allowed, lang, problem.id, contestId, user?.id, starterFor]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const updateCode = (v: string) => { setCode(v); localStorage.setItem(storageKey(problem.id, lang), v); };
+  const updateCode = (v: string) => { setCode(v); localStorage.setItem(draftKey(lang), v); };
   const changeLang = (id: string) => { setLang(id); localStorage.setItem("cc:lang", id); };
   const resetCode = () => { if (confirm("Replace your code with the starter template?")) updateCode(starterFor(lang)); };
 
@@ -139,7 +144,8 @@ export default function ProblemSolver({ problem, contestId, header }: { problem:
   const leftTabs: Array<{ id: LeftTab; label: React.ReactNode }> = [
     { id: "description", label: "Description" },
     { id: "submissions", label: "Submissions" },
-    ...(!contestId || problem.isPublished ? [{ id: "discussion" as LeftTab, label: <span className="flex items-center gap-1.5"><MessageSquare className="h-3.5 w-3.5" /> Discussion</span> }] : []),
+    ...(!contestId && !problem.activeContest && config?.ai && user ? [{ id: "ai" as LeftTab, label: <span className="flex items-center gap-1.5"><Sparkles className="h-3.5 w-3.5" /> AI help</span> }] : []),
+    ...(!contestId ? [{ id: "discussion" as LeftTab, label: <span className="flex items-center gap-1.5"><MessageSquare className="h-3.5 w-3.5" /> Discussion</span> }] : []),
   ];
 
   return (
@@ -170,10 +176,11 @@ export default function ProblemSolver({ problem, contestId, header }: { problem:
                 {problem.outputFormat && <div><h3 className="mb-1 font-display font-semibold">Output</h3><Markdown>{problem.outputFormat}</Markdown></div>}
                 {problem.constraints && <div><h3 className="mb-1 font-display font-semibold">Constraints</h3><Markdown>{problem.constraints}</Markdown></div>}
                 <div><h3 className="mb-2 font-display font-semibold">Examples</h3><Samples problem={problem} /></div>
-                <p className="text-xs text-muted">Read from standard input and write to standard output. Output is compared line by line; trailing spaces are ignored.</p>
+                <p className="text-xs text-muted">Read from standard input and write to standard output. {{ EXACT: "Output is compared line by line; trailing spaces are ignored.", DECIMAL: `Numbers may differ from the exact answer by up to ${problem.checkerTolerance}.`, MULTIPLE: "Some tests have more than one correct answer; any of them is accepted.", CUSTOM: "More than one answer can be correct; a checker program verifies yours." }[problem.checkerType]}</p>
               </div>
             )}
             {left === "submissions" && <SubmissionsTab problemId={problem.id} contestId={contestId} refreshKey={refreshKey} onOpen={openSubmission} />}
+            {left === "ai" && <AiHelp problemId={problem.id} language={lang} code={code} />}
             {left === "discussion" && <DiscussionPanel problemId={problem.id} />}
           </div>
         </section>

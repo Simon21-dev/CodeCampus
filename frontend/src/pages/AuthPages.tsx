@@ -1,8 +1,10 @@
-import { FormEvent, ReactNode, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { GraduationCap, ShieldCheck } from "lucide-react";
 import clsx from "clsx";
-import { errorMessage } from "../lib/api";
+import { errorMessage, post } from "../lib/api";
+import { secureApp } from "../lib/secure";
+import { useServerConfig } from "../lib/serverConfig";
 import { useAuth, type Portal } from "../context/AuthContext";
 import { Field, Notice, Spinner } from "../components/ui";
 
@@ -65,14 +67,31 @@ function PortalSwitch({ active }: { active: Portal }) {
   );
 }
 
+/** In the desktop app: programs to close before signing in, since signing in locks the laptop. */
+function useLaptopCheck() {
+  const [check, setCheck] = useState<{ apps: string[]; displays: number } | null>(null);
+  useEffect(() => {
+    if (!secureApp) return;
+    const run = () => secureApp!.check().then(setCheck).catch(() => undefined);
+    run();
+    const t = setInterval(run, 3000);
+    return () => clearInterval(t);
+  }, []);
+  return check;
+}
+
 function LoginForm({ portal }: { portal: Portal }) {
   const { login } = useAuth();
   const navigate = useNavigate();
   const loc = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [params] = useSearchParams();
+  const [error, setError] = useState(params.get("error") ?? "");
   const [busy, setBusy] = useState(false);
+  const config = useServerConfig();
+  const check = useLaptopCheck();
+  const blocked = portal === "student" && !!check && (check.apps.length > 0 || check.displays > 1);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -98,10 +117,17 @@ function LoginForm({ portal }: { portal: Portal }) {
       <Field label="Password">
         <input className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>
-      <button className="btn-primary" disabled={busy}>{busy && <Spinner />} {portal === "admin" ? "Sign in to Faculty portal" : "Sign in"}</button>
-      <p className="text-center text-xs text-muted">
+      {secureApp && portal === "student" && (blocked ? (
+        <Notice tone="warn">Before you sign in: {[check!.apps.length ? `close ${check!.apps.join(", ")}` : "", check!.displays > 1 ? "disconnect the second screen" : ""].filter(Boolean).join(" and ")}.
+          {check!.apps.length > 0 && <button type="button" className="mt-2 block font-semibold underline" onClick={() => confirm("Close these programs now? Unsaved work in them is lost.") && secureApp!.closeApps()}>Close them for me</button>}
+        </Notice>
+      ) : <Notice>Signing in locks this laptop to CodeCampus until you log out.</Notice>)}
+      <button className="btn-primary" disabled={busy || blocked}>{busy && <Spinner />} {portal === "admin" ? "Sign in to Faculty portal" : "Sign in"}</button>
+      {config?.sso && portal === "student" && !blocked && <a className="btn-secondary justify-center" href="/api/v1/auth/sso/start">Sign in with {config.sso.label}</a>}
+      {secureApp && <button type="button" className="btn-ghost" onClick={() => secureApp!.quit()}>Close CodeCampus Secure</button>}
+      {config?.passwordReset ? <Link to="/forgot-password" className="text-center text-xs font-semibold text-brand">Forgot your password?</Link> : <p className="text-center text-xs text-muted">
         Forgot your password? {portal === "admin" ? "Ask another administrator" : "Ask your faculty"} to reset it from the Users page.
-      </p>
+      </p>}
     </form>
   );
 }
@@ -161,6 +187,53 @@ export function SignupPage() {
         </Field>
         <button className="btn-primary" disabled={busy}>{busy && <Spinner />} Create account</button>
       </form>
+    </AuthShell>
+  );
+}
+
+export function ForgotPasswordPage() {
+  const [email, setEmail] = useState("");
+  const [state, setState] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setState(null);
+    try { await post("/auth/forgot-password", { email }); setState({ tone: "ok", text: "If an account exists for this address, a link to choose a new password is on its way. It works for 30 minutes." }); }
+    catch (err) { setState({ tone: "bad", text: errorMessage(err) }); } finally { setBusy(false); }
+  }
+  return (
+    <AuthShell portal="student" title="Reset your password" subtitle="We send a link to your e-mail address." footer={<Link to="/login" className="font-semibold text-brand">Back to sign in</Link>}>
+      <form onSubmit={submit} className="grid gap-4">
+        {state && <Notice tone={state.tone}>{state.text}</Notice>}
+        <Field label="Email"><input className="input" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <button className="btn-primary" disabled={busy}>{busy && <Spinner />} Send reset link</button>
+      </form>
+    </AuthShell>
+  );
+}
+
+export function ResetPasswordPage() {
+  const [params] = useSearchParams();
+  const [form, setForm] = useState({ password: "", confirm: "" });
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (form.password !== form.confirm) { setError("Passwords do not match"); return; }
+    setBusy(true); setError("");
+    try { await post("/auth/reset-password", { token: params.get("token") ?? "", newPassword: form.password }); setDone(true); }
+    catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+  }
+  return (
+    <AuthShell portal="student" title="Choose a new password" subtitle="This signs you out on every device." footer={<Link to="/login" className="font-semibold text-brand">Go to sign in</Link>}>
+      {done ? <Notice tone="ok">Password changed. You can sign in now.</Notice> : (
+        <form onSubmit={submit} className="grid gap-4">
+          {error && <Notice tone="bad">{error}</Notice>}
+          <Field label="New password" hint="At least 8 characters with a letter and a number."><input className="input" type="password" autoComplete="new-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+          <Field label="Confirm password"><input className="input" type="password" autoComplete="new-password" required value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} /></Field>
+          <button className="btn-primary" disabled={busy}>{busy && <Spinner />} Change password</button>
+        </form>
+      )}
     </AuthShell>
   );
 }

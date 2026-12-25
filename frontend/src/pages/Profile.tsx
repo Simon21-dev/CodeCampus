@@ -42,7 +42,7 @@ export default function Profile() {
           <Field label="Name"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Roll number"><input className="input" value={form.rollNumber} onChange={(e) => setForm({ ...form, rollNumber: e.target.value })} /></Field>
-            <Field label="Batch"><input className="input" value={form.batch} onChange={(e) => setForm({ ...form, batch: e.target.value })} /></Field>
+            <Field label="Batch" hint={user?.role === "STUDENT" && user.batch ? "Ask your faculty to change it." : undefined}><input className="input disabled:opacity-60" disabled={user?.role === "STUDENT" && !!user.batch} value={form.batch} onChange={(e) => setForm({ ...form, batch: e.target.value })} /></Field>
           </div>
           <button className="btn-primary" disabled={busy === "profile"}>{busy === "profile" && <Spinner />} Save profile</button>
         </form>

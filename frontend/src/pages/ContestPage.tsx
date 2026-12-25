@@ -1,8 +1,10 @@
-import { ArrowLeft, CheckCircle2, Clock, ListOrdered, Lock, Trophy, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock, ListOrdered, Lock, ShieldCheck, Trophy, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { del, errorMessage, get, post } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import { useExam } from "../context/ExamContext";
+import { secureApp } from "../lib/secure";
 import { dateTime, duration } from "../lib/format";
 import { useAsync, useNow } from "../lib/hooks";
 import type { ContestDetail } from "../lib/types";
@@ -27,6 +29,7 @@ export function useContestClock(c: ContestDetail | null) {
 export default function ContestPage() {
   const { id } = useParams();
   const { user } = useAuth();
+  const { exam, enter } = useExam();
   const navigate = useNavigate();
   const contest = useAsync(() => get<ContestDetail>(`/contests/${id}`), [id]);
   const clock = useContestClock(contest.data);
@@ -40,6 +43,15 @@ export default function ContestPage() {
   if (contest.loading) return <Loading />;
   if (contest.error || !contest.data) return <ErrorBox message={contest.error ?? "Not found"} onRetry={contest.reload} />;
   const c = contest.data;
+  const student = user?.role !== "ADMIN";
+  const sitting = exam?.contestId === c.id;
+  const guarded = c.secureMode && student && clock.status !== "ENDED"; // problems open only from inside the exam
+  const canEnter = guarded && c.registered && (clock.status === "RUNNING" || clock.ms <= 15 * 60_000);
+
+  async function start() {
+    setBusy(true); setError("");
+    try { await enter(c.id); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
 
   async function toggleRegister() {
     if (!user) return navigate("/login");
@@ -55,7 +67,7 @@ export default function ContestPage() {
         <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-brand/10 blur-3xl" />
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="max-w-2xl">
-            <div className="flex items-center gap-2">{statusBadge(clock.status)}{c.registered && <Badge tone="brand">Registered</Badge>}</div>
+            <div className="flex items-center gap-2">{statusBadge(clock.status)}{c.registered && <Badge tone="brand">Registered</Badge>}{c.secureMode && <Badge tone="info"><ShieldCheck className="h-3 w-3" /> Secure exam</Badge>}{c.batches.map((b) => <Badge key={b}>{b}</Badge>)}</div>
             <h1 className="mt-3 font-display text-3xl font-bold">{c.title}</h1>
             <p className="mt-2 text-sm text-muted">{c.description}</p>
             <div className="mt-3 text-xs text-muted">{dateTime(c.startTime)} → {dateTime(c.endTime)} · {c.participantCount} participants · {c.penaltyMinutes} min penalty per wrong attempt</div>
@@ -67,7 +79,7 @@ export default function ContestPage() {
                 <div className="font-mono text-3xl font-bold text-brand">{duration(clock.ms)}</div>
               </div>
             )}
-            {user?.role !== "ADMIN" && clock.status !== "ENDED" && (
+            {student && !sitting && clock.status !== "ENDED" && (
               (clock.status === "UPCOMING" || !c.registered) && (
                 <button className={c.registered ? "btn-secondary" : "btn-primary"} disabled={busy} onClick={toggleRegister}>
                   {busy && <Spinner />} {c.registered ? "Unregister" : "Register now"}
@@ -76,6 +88,19 @@ export default function ContestPage() {
             )}
           </div>
         </div>
+        {guarded && !sitting && (
+          <div className="mt-5 rounded-xl border border-line bg-panel2 p-4 text-sm">
+            <b>How this exam works</b>
+            <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted">
+              <li>Open it in the <b className="text-ink">CodeCampus Secure</b> app on your laptop. The app locks the laptop.</li>
+              {c.requirePhone && <li>Scan the QR code with your phone and sign in there too. The phone stays on the exam screen until the end.</li>}
+              <li>Leaving either screen pauses the exam and is recorded. After {c.maxViolations} violations only the invigilator can unlock it.</li>
+            </ol>
+            {secureApp ? (canEnter ? <button className="btn-primary mt-4" disabled={busy} onClick={start}>{busy ? <Spinner /> : <ShieldCheck className="h-4 w-4" />} Start secure exam</button>
+              : <p className="mt-3 font-semibold">{c.registered ? "You can enter 15 minutes before the start." : "Register first, then start the exam here."}</p>)
+              : <p className="mt-3 font-semibold text-warn">You are in a normal browser. Sign in with the CodeCampus Secure app to take this exam.</p>}
+          </div>
+        )}
         {error && <div className="mt-4"><Notice tone="bad">{error}</Notice></div>}
       </div>
 
@@ -96,7 +121,7 @@ export default function ContestPage() {
                 <tbody>{c.problems.map((p) => (
                   <tr key={p.id} className="border-b border-line/60 last:border-0 hover:bg-panel2">
                     <td className="table-cell font-display font-bold text-brand">{p.label}</td>
-                    <td className="table-cell"><Link className="font-semibold hover:text-brand" to={`/contests/${c.id}/problems/${p.slug}`}>{p.title}</Link></td>
+                    <td className="table-cell">{guarded && !sitting ? <span className="font-semibold">{p.title}</span> : <Link className="font-semibold hover:text-brand" to={`/contests/${c.id}/problems/${p.slug}`}>{p.title}</Link>}</td>
                     <td className="table-cell"><Badge tone="brand">{p.topic}</Badge></td>
                     <td className="table-cell text-right font-semibold">{p.points}</td>
                     <td className="table-cell text-center">{p.my?.solved ? <CheckCircle2 className="mx-auto h-5 w-5 text-ok" /> : p.my?.wrongAttempts ? <span className="inline-flex items-center gap-1 text-xs text-bad"><XCircle className="h-4 w-4" />{p.my.wrongAttempts}</span> : <Clock className="mx-auto h-4 w-4 text-line" />}</td>
