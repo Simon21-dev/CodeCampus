@@ -37,6 +37,10 @@ export default function ContestPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  // Reload after finishing or entering the exam, so this page shows the new state.
+  const sittingId = exam?.id;
+  useEffect(() => { contest.reload(true); }, [sittingId]); // eslint-disable-line
+
   // Reload when the contest starts so problems appear without a manual refresh.
   useEffect(() => { if (contest.data && clock.status !== contest.data.status) contest.reload(true); }, [clock.status]); // eslint-disable-line
 
@@ -88,7 +92,8 @@ export default function ContestPage() {
             )}
           </div>
         </div>
-        {guarded && !sitting && (
+        {guarded && !sitting && c.examFinished && <div className="mt-5"><Notice tone="ok">You have finished this exam. Your answers are saved.</Notice></div>}
+        {guarded && !sitting && !c.examFinished && (
           <div className="mt-5 rounded-xl border border-line bg-panel2 p-4 text-sm">
             <b>How this exam works</b>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted">

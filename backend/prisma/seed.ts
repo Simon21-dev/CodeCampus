@@ -226,8 +226,8 @@ async function main() {
     ids[p.slug] = created.id;
   }
 
+  const now = Date.now();
   if (!(await prisma.contest.count())) {
-    const now = Date.now();
     await prisma.contest.create({
       data: {
         title: "JEC Weekly Coding Contest #1",
@@ -242,6 +242,21 @@ async function main() {
     });
     await prisma.contest.create({
       data: {
+        title: "Mid-Semester Lab Assessment",
+        description: "Lab assessment for CSE-2022. Problems unlock when the assessment starts.",
+        rules: "- Individual work only\n- Any supported language",
+        secureMode: true, batches: ["CSE-2022"], startTime: new Date(now + 3 * 86_400_000), endTime: new Date(now + 3 * 86_400_000 + 3 * 3_600_000), createdById: admin.id,
+        problems: { create: [
+          { problemId: ids["maximum-subarray-sum"], label: "A", points: 100, order: 0 },
+          { problemId: ids["balanced-brackets"], label: "B", points: 100, order: 1 },
+        ] },
+      },
+    });
+  }
+  // Checked by title, so databases from before secure exams existed get the demo too.
+  if (!(await prisma.contest.count({ where: { title: "Secure Exam Demo (CSE-2022)" } }))) {
+    await prisma.contest.create({
+      data: {
         title: "Secure Exam Demo (CSE-2022)",
         description: "Try the proctored exam: open it in the CodeCampus Secure app and link your phone.",
         rules: "- Laptop locked, phone linked for the whole exam\n- Leaving either screen is a violation; the exam locks after 3\n- No AI help, discussion or saved snippets",
@@ -250,18 +265,6 @@ async function main() {
         problems: { create: [
           { problemId: ids["reverse-words"], label: "A", points: 100, order: 0 },
           { problemId: ids["circle-area"], label: "B", points: 100, order: 1 },
-        ] },
-      },
-    });
-    await prisma.contest.create({
-      data: {
-        title: "Mid-Semester Lab Assessment",
-        description: "Lab assessment for CSE-2022. Problems unlock when the assessment starts.",
-        rules: "- Individual work only\n- Any supported language",
-        secureMode: true, batches: ["CSE-2022"], startTime: new Date(now + 3 * 86_400_000), endTime: new Date(now + 3 * 86_400_000 + 3 * 3_600_000), createdById: admin.id,
-        problems: { create: [
-          { problemId: ids["maximum-subarray-sum"], label: "A", points: 100, order: 0 },
-          { problemId: ids["balanced-brackets"], label: "B", points: 100, order: 1 },
         ] },
       },
     });

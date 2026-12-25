@@ -69,7 +69,9 @@ router.post("/contests/:id/start", async (req, res) => {
   } else if (existing.laptopFamilyId !== familyId) {
     // A new login means the app was closed and opened again: count it, and link the phone afresh.
     await prisma.examSession.update({ where: key, data: { ...laptop, phoneFamilyId: null, phoneDevice: null, phonePairedAt: null, phoneSeenAt: null, phoneAwayAt: null } });
-    await svc.recordEvent(existing.id, "APP_RESTARTED", "LAPTOP", laptop.laptopDevice);
+    // After faculty reopen a finished exam, coming back in is expected.
+    const last = await prisma.proctorEvent.findFirst({ where: { sessionId: existing.id, type: { not: "LOGIN_ELSEWHERE" } }, orderBy: { createdAt: "desc" }, select: { type: true } });
+    await svc.recordEvent(existing.id, last?.type === "REOPENED" ? "EXAM_STARTED" : "APP_RESTARTED", "LAPTOP", laptop.laptopDevice);
   } else {
     await prisma.examSession.update({ where: key, data: laptop });
   }

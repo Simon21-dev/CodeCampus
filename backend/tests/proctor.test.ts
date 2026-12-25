@@ -208,6 +208,14 @@ describe("during the exam", () => {
     expect((await open(laptop)).status).toBe(200);
   });
 
+  it("does not count coming back after faculty reopened the exam", async () => {
+    const id = await enter();
+    await laptop.post(`/proctor/sessions/${id}/finish`);
+    expect((await laptop.get(`/contests/${contest.id}`)).body.Data.examFinished).toBe(true);
+    await as(await createUser("ADMIN")).post(`/proctor/sessions/${id}/reopen`);
+    expect((await start(await device(user, LAPTOP), contest)).body.Data).toMatchObject({ state: "WAITING_PHONE", violationCount: 0 });
+  });
+
   it("keeps the monitor for faculty", async () => {
     const id = await enter();
     for (const path of [`/proctor/contests/${contest.id}/monitor`, `/proctor/sessions/${id}/events`]) expect((await laptop.get(path)).status).toBe(403);

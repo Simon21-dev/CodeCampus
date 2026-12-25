@@ -1,4 +1,4 @@
-import { get } from "./api";
+import { ApiError, get } from "./api";
 import { getSocket } from "./socket";
 import type { RunResult, Submission } from "./types";
 
@@ -19,7 +19,7 @@ function waitFor<T>(fetcher: () => Promise<T>, done: (t: T) => boolean, event: s
         const t = await fetcher();
         if (done(t)) { finish(); resolve(t); return; }
         onProgress?.(t);
-      } catch (e) { finish(); reject(e); return; }
+      } catch (e) { if (e instanceof ApiError) { finish(); reject(e); return; } } // network trouble: keep asking
       if (Date.now() - started > timeoutMs) { finish(); reject(new Error("The judge is taking too long. Check your submissions later.")); return; }
       timer = setTimeout(check, 1500);
     };

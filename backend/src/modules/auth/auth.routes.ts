@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { Router } from "express";
-import { rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { prisma } from "../../lib/prisma";
 import { env } from "../../config/env";
 import { AppError, badRequest, notFound, ok } from "../../lib/http";
@@ -17,10 +17,20 @@ import { aiEnabled } from "../ai/ai.routes";
 const router = Router();
 
 // Brute-force protection on credential endpoints (in-memory store; fine for one API instance).
-const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false,
-  message: { Success: false, Message: "Too many attempts, try again later", Data: null, Errors: { code: "RATE_LIMITED" } } });
-const adminLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: true, legacyHeaders: false,
-  message: { Success: false, Message: "Too many attempts, try again in 15 minutes", Data: null, Errors: { code: "RATE_LIMITED" } } });
+const limited = (message: string) => ({ Success: false, Message: message, Data: null, Errors: { code: "RATE_LIMITED" } });
+
+// A whole class shares one public address (college Wi-Fi), and each student signs in twice for an
+// exam. So the address alone gets a generous limit, and guessing passwords is limited per account.
+const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 1000, standardHeaders: true, legacyHeaders: false,
+  message: limited("Too many attempts from this network, try again later") });
+const guessLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip ?? "")}|${String(req.body?.email ?? "").trim().toLowerCase().slice(0, 200)}`,
+  message: limited("Too many wrong passwords for this account. Try again in 15 minutes.") });
+const adminLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 50, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false,
+  message: limited("Too many attempts, try again in 15 minutes") });
+const mailLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => String(req.body?.email ?? "").trim().toLowerCase().slice(0, 200),
+  message: limited("A link was already requested several times. Check your inbox, or try again later.") });
 
 /** Which optional features this server has switched on, so the UI only offers those. */
 router.get("/config", (_req, res) => {
@@ -33,7 +43,7 @@ const RESET_TTL_MS = 30 * 60_000;
 const sha256 = (v: string) => crypto.createHash("sha256").update(v).digest("hex");
 
 /** Always answers the same way, so it cannot be used to find out who has an account. */
-router.post("/forgot-password", authLimiter, async (req, res) => {
+router.post("/forgot-password", authLimiter, mailLimiter, async (req, res) => {
   const { email } = parse(schema.forgotSchema, req.body);
   if (!mailEnabled()) throw new AppError("Password reset by e-mail is not set up. Ask your faculty to reset it.", 503, "MAIL_OFF");
   const user = await prisma.user.findUnique({ where: { email }, select: { id: true, name: true, isActive: true } });
@@ -98,7 +108,7 @@ router.post("/signup", authLimiter, async (req, res) => {
 });
 
 /** Student portal login: only STUDENT accounts are accepted. */
-router.post("/student/login", authLimiter, async (req, res) => {
+router.post("/student/login", authLimiter, guessLimiter, async (req, res) => {
   const { email, password } = parse(schema.loginSchema, req.body);
   const user = await svc.login(email, password, "student");
   await startSession(req, res, user);
@@ -106,7 +116,7 @@ router.post("/student/login", authLimiter, async (req, res) => {
 });
 
 /** Faculty/admin portal login: only ADMIN accounts are accepted, with a stricter rate limit. */
-router.post("/admin/login", adminLimiter, async (req, res) => {
+router.post("/admin/login", adminLimiter, guessLimiter, async (req, res) => {
   const { email, password } = parse(schema.loginSchema, req.body);
   const user = await svc.login(email, password, "admin");
   await startSession(req, res, user);

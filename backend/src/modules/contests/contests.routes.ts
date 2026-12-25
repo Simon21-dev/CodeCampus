@@ -109,10 +109,13 @@ router.get("/:id", optionalAuth, async (req, res) => {
     const rs = await prisma.contestProblemResult.findMany({ where: { contestId: contest.id, userId: req.auth.id } });
     myResults = Object.fromEntries(rs.map((r) => [r.problemId, { solved: r.solved, wrongAttempts: r.wrongAttempts }]));
   }
+  const sitting = req.auth && contest.secureMode
+    ? await prisma.examSession.findUnique({ where: { contestId_userId: { contestId: contest.id, userId: req.auth.id } }, select: { endedAt: true } })
+    : null;
   const { problems, _count, ...rest } = contest;
   ok(res, {
     ...rest,
-    status, registered, serverTime: now, participantCount: _count.participants,
+    status, registered, examFinished: !!sitting?.endedAt, serverTime: now, participantCount: _count.participants,
     problems: showProblems
       ? problems.map((p) => ({ ...p.problem, label: p.label, points: p.points, my: myResults[p.problem.id] ?? null }))
       : [],

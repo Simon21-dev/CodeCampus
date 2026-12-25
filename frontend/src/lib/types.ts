@@ -63,7 +63,7 @@ export interface ContestListItem {
   batches: string[]; secureMode: boolean; requirePhone: boolean; maxViolations: number;
 }
 export interface ContestDetail extends ContestListItem {
-  rules: string; serverTime: string;
+  rules: string; serverTime: string; examFinished: boolean;
   problems: Array<{ id: string; slug: string; title: string; topic: string; label: string; points: number; my: { solved: boolean; wrongAttempts: number } | null }>;
 }
 export interface Paged<T> { rows: T[]; total: number; page: number; limit: number }

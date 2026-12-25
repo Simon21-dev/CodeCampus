@@ -66,7 +66,7 @@ cd desktop && npm install && npm run build:win
 | Phone left the exam screen | Phone stopped responding (the exam pauses) |
 | Another window came to the front | A blocked shortcut was pressed |
 | Forbidden program started | App lost contact (the exam pauses) |
-| Second screen connected | Sign-in on another device |
+| Second screen connected | New sign-in to the same account (compare the device) |
 | App closed and opened again, emergency exit | |
 
 A blocked shortcut does not count because it did nothing. In a real emergency, **Ctrl+Alt+Shift+Q** closes the

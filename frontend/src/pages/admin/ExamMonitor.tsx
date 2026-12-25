@@ -22,7 +22,7 @@ const STATE: Record<ExamState, { label: string; tone: "ok" | "warn" | "bad" | "m
 const EVENT: Record<string, string> = {
   EXAM_STARTED: "Exam opened", APP_RESTARTED: "App closed and opened again", APP_OFFLINE: "App lost contact", FINISHED: "Finished", FOCUS_LOST: "Left the exam window",
   FORBIDDEN_APP: "Forbidden program running", EXTRA_DISPLAY: "Extra screen connected", EMERGENCY_EXIT: "Emergency exit used", KEY_BLOCKED: "Blocked shortcut pressed",
-  PHONE_LINKED: "Phone linked", PHONE_LEFT: "Phone left the exam screen", PHONE_OFFLINE: "Phone stopped responding", PHONE_RETURNED: "Phone back", LOGIN_ELSEWHERE: "Signed in on another device",
+  PHONE_LINKED: "Phone linked", PHONE_LEFT: "Phone left the exam screen", PHONE_OFFLINE: "Phone stopped responding", PHONE_RETURNED: "Phone back", LOGIN_ELSEWHERE: "New sign-in to this account",
   LOCKED: "Exam locked", UNLOCKED: "Unlocked", PHONE_RESET: "Phone unlinked", ENDED_BY_FACULTY: "Ended by faculty", REOPENED: "Reopened",
 };
 

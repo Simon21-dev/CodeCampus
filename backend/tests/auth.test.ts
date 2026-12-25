@@ -86,6 +86,13 @@ describe("login", () => {
     for (let i = 0; i < 10; i++) expect((await attempt()).status).toBe(401);
     expect((await attempt()).status).toBe(429);
   });
+
+  it("lets a whole class sign in from one college address", async () => {
+    const users = await Promise.all(Array.from({ length: 45 }, () => createUser()));
+    const results = await Promise.all(users.map((u) =>
+      request(app).post("/api/v1/auth/student/login").set("X-Forwarded-For", "10.20.30.40").send({ email: u.email, password: PASSWORD })));
+    expect(results.map((r) => r.status).filter((x) => x !== 200)).toEqual([]);
+  });
 });
 
 describe("sessions", () => {
