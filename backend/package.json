@@ -13,7 +13,10 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "seed": "ts-node --transpile-only prisma/seed.ts",
-    "test": "jest --runInBand"
+    "test": "jest --runInBand",
+    "test:services": "docker compose -f docker-compose.test.yml up -d --wait",
+    "test:services:down": "docker compose -f docker-compose.test.yml down",
+    "typecheck:tests": "tsc -p tests/tsconfig.json"
   },
   "prisma": {
     "seed": "ts-node --transpile-only prisma/seed.ts"
