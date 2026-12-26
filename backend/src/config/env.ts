@@ -54,3 +54,21 @@ if (!parsed.success) {
 
 export const env = parsed.data;
 export const isProd = env.NODE_ENV === "production";
+
+// Refuse to start a real deployment with the placeholder secrets from .env.example:
+// a known ACCESS_TOKEN_SECRET lets anyone forge an admin token, so this must never reach production.
+if (isProd) {
+  // A known ACCESS_TOKEN_SECRET lets anyone forge an admin token, so it must never reach production.
+  // docker-entrypoint.sh generates one when it is left at the placeholder, so this only fires if an
+  // operator pins the example value on purpose.
+  if (/^change-me-to-a-long-random-string/.test(env.ACCESS_TOKEN_SECRET)) {
+    console.error("❌ Refusing to start: ACCESS_TOKEN_SECRET still has the example value from .env.example.");
+    console.error("   Anyone could forge a faculty login with it. Set a fresh value: openssl rand -hex 32");
+    process.exit(1);
+  }
+  // Lower-risk placeholders only warn: the bundled demo desktop app needs the demo SECURE_APP_KEY to match.
+  const demo: string[] = [];
+  if (env.SECURE_APP_KEY && /^demo-secure-app-key/.test(env.SECURE_APP_KEY)) demo.push("SECURE_APP_KEY");
+  if (env.ADMIN_PASSWORD === "Admin@12345") demo.push("ADMIN_PASSWORD");
+  if (demo.length) console.warn(`⚠️  ${demo.join(" and ")} still ${demo.length > 1 ? "have" : "has"} the example value — change ${demo.length > 1 ? "them" : "it"} before a real exam.`);
+}

@@ -174,4 +174,14 @@ describe("who may submit to a contest", () => {
     expect((await as(await createUser("ADMIN")).post(`/contests/${running.id}/register`)).status).toBe(403);
     expect((await as(await createUser()).post(`/contests/${ended.id}/register`)).status).toBe(400);
   });
+
+  it("hides the faculty creator's id from students but shows it to faculty", async () => {
+    const problem = await createProblem();
+    const contest = await createContest([problem]);
+    const student = await as(await createUser()).get(`/contests/${contest.id}`);
+    expect(student.status).toBe(200);
+    expect(student.body.Data.createdById).toBeUndefined();
+    const admin = await as(await createUser("ADMIN")).get(`/contests/${contest.id}`);
+    expect("createdById" in admin.body.Data).toBe(true);
+  });
 });

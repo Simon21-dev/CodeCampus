@@ -253,6 +253,20 @@ Every response uses the same envelope: `{ Success, Message, Data, Errors }`.
 
 ## 10. Known limitations and future work
 
+### Before a real deployment (security checklist)
+
+The server will not start in production with the example `ACCESS_TOKEN_SECRET`, and warns if the demo
+`SECURE_APP_KEY` or `ADMIN_PASSWORD` are left unchanged. Also:
+
+* Serve over **HTTPS** and set `COOKIE_SECURE=true`, so login cookies are never sent in the clear.
+* Give each of `ACCESS_TOKEN_SECRET` and `SECURE_APP_KEY` a fresh value (`openssl rand -hex 32`), and change `ADMIN_PASSWORD`.
+* Students pick their own `batch` when they sign up, so **batch alone is not proof of identity** for an exam.
+  For graded exams, have faculty set each student's batch (Users screen) or turn on college single sign-on,
+  and check the live monitor against your attendance list.
+* The app shell and API send `X-Frame-Options`/CSP and brute-force limits are per account; review them if you
+  change the deployment.
+
+
 * What secure exams cannot prevent is listed in [docs/SECURE-EXAMS.md](docs/SECURE-EXAMS.md#what-it-cannot-do).
 * An Android/iOS app that locks the phone itself, instead of noticing when the exam screen is left.
 * Interactive problems.

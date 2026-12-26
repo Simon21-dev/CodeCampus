@@ -112,9 +112,10 @@ router.get("/:id", optionalAuth, async (req, res) => {
   const sitting = req.auth && contest.secureMode
     ? await prisma.examSession.findUnique({ where: { contestId_userId: { contestId: contest.id, userId: req.auth.id } }, select: { endedAt: true } })
     : null;
-  const { problems, _count, ...rest } = contest;
+  const { problems, _count, createdById, ...rest } = contest;
   ok(res, {
     ...rest,
+    ...(isAdmin ? { createdById } : {}),
     status, registered, examFinished: !!sitting?.endedAt, serverTime: now, participantCount: _count.participants,
     problems: showProblems
       ? problems.map((p) => ({ ...p.problem, label: p.label, points: p.points, my: myResults[p.problem.id] ?? null }))
